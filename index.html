@@ -1,0 +1,2212 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>ระบบจำลอง 3 มิติ & วงจรควบคุมเครื่องดัดเหล็ก 24V DC (HTML5 Digital Twin V2)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Noto Sans Thai', 'Inter', sans-serif; overflow-x: hidden; }
+        .pinch-zoom-active { will-change: transform; }
+        .wire-bus-24v { stroke: #ef4444; stroke-width: 3.5; stroke-linecap: round; transition: stroke 0.2s; }
+        .wire-bus-dead { stroke: #475569; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 5,4; transition: stroke 0.2s; }
+        .wire-bus-0v { stroke: #3b82f6; stroke-width: 3.5; stroke-linecap: round; }
+        .wire-active { stroke: #ef4444; stroke-width: 3; stroke-linecap: round; filter: drop-shadow(0 0 4px rgba(239, 68, 68, 0.7)); transition: stroke 0.2s; }
+        .wire-gnd-active { stroke: #3b82f6; stroke-width: 3; stroke-linecap: round; filter: drop-shadow(0 0 4px rgba(59, 130, 246, 0.7)); transition: stroke 0.2s; }
+        .wire-short { stroke: #facc15; stroke-width: 4.5; stroke-linecap: round; stroke-dasharray: 6,4; filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.95)); animation: flashShort 0.35s infinite alternate; }
+        @keyframes flashShort { from { stroke: #ef4444; } to { stroke: #facc15; } }
+        .wire-inactive { stroke: #475569; stroke-width: 2; stroke-linecap: round; transition: stroke 0.2s; }
+        .clickable-device { cursor: pointer; transition: opacity 0.15s; }
+        .clickable-device:hover { opacity: 0.8; }
+        .forced-badge { font-size: 8px; font-weight: 800; fill: #facc15; }
+        #viewport3d { touch-action: none; }
+        .safe-bottom { padding-bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .pilot-glow-green { box-shadow: 0 0 12px rgba(34, 197, 94, 0.9), inset 0 0 6px rgba(255,255,255,0.6); }
+        .pilot-glow-amber { box-shadow: 0 0 12px rgba(245, 158, 11, 0.95), inset 0 0 6px rgba(255,255,255,0.6); }
+        .pilot-glow-rose  { box-shadow: 0 0 12px rgba(244, 63, 94, 0.95), inset 0 0 6px rgba(255,255,255,0.6); }
+        .pilot-glow-red   { box-shadow: 0 0 14px rgba(239, 68, 68, 1), inset 0 0 6px rgba(255,255,255,0.6); animation: pulseFast 0.55s infinite alternate; }
+        @keyframes pulseFast { from { opacity: 1; } to { opacity: 0.35; } }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen selection:bg-cyan-500 selection:text-white pb-20 lg:pb-4">
+    <!-- ==================== STICKY HEADER (RESPONSIVE DESKTOP + COMPACT MOBILE) ==================== -->
+    <header class="bg-slate-900/95 backdrop-blur border-b border-slate-800 sticky top-0 z-30 px-2.5 sm:px-4 py-2">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+                <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shrink-0 shadow-lg shadow-cyan-500/20">
+                    <svg class="w-4 h-4 sm:w-5 sm:h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+                </div>
+                <div class="min-w-0">
+                    <h1 class="text-xs sm:text-sm md:text-base font-bold text-white leading-tight truncate">ระบบควบคุมไป-กลับ 24V DC (3D V2)</h1>
+                    <p class="hidden sm:block text-[10px] sm:text-[11px] text-slate-400 truncate">กรณีศึกษากลไกเครื่องดัดเหล็ก | Proximity S1–S2 + Relay 24V + Breaker & E-Stop</p>
+                </div>
+            </div>
+
+            <!-- Desktop 3-Page Tabs + Compact Mode / Sound / Reset -->
+            <div class="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar max-w-full">
+                <!-- Desktop Page Switcher (Hidden on Mobile because Mobile uses Fixed Bottom Nav) -->
+                <div class="hidden lg:flex items-center bg-slate-950 p-1 rounded-xl border border-slate-700 shrink-0">
+                    <button id="tabPage1" onclick="switchPage(1)" class="px-3 py-1 rounded-lg text-xs font-bold bg-blue-600 text-white shadow transition">
+                        หน้า 1 : โต๊ะ 3 มิติ
+                    </button>
+                    <button id="tabPage2" onclick="switchPage(2)" class="px-3 py-1 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">
+                        หน้า 2 : วงจรไฟฟ้า
+                    </button>
+                    <button id="tabPage3" onclick="switchPage(3)" class="px-3 py-1 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition">
+                        หน้า 3 : คู่มือ & สายไฟ
+                    </button>
+                </div>
+
+                <!-- Step / Auto Mode -->
+                <div class="flex items-center bg-slate-950 p-0.5 sm:p-1 rounded-lg sm:rounded-xl border border-slate-800 shrink-0">
+                    <button id="btnModeAuto" onclick="setPlayMode('auto')" class="px-2 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-[11px] font-semibold bg-emerald-600 text-white transition">
+                        ต่อเนื่อง
+                    </button>
+                    <button id="btnModeStep" onclick="setPlayMode('step')" class="px-2 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-[11px] font-semibold text-slate-400 hover:text-white transition">
+                        ทีละสเต็ป
+                    </button>
+                </div>
+
+                <div id="speedControls" class="hidden sm:flex items-center gap-0.5 bg-slate-950 p-1 rounded-xl border border-slate-800 shrink-0">
+                    <button id="spd_0.25" onclick="setSpeed(0.25)" class="px-2 py-0.5 rounded text-[11px] font-semibold text-slate-400 hover:text-white">0.25x</button>
+                    <button id="spd_0.5" onclick="setSpeed(0.5)" class="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-600 text-white">0.5x</button>
+                    <button id="spd_1" onclick="setSpeed(1)" class="px-2 py-0.5 rounded text-[11px] font-semibold text-slate-400 hover:text-white">1x</button>
+                </div>
+
+                <button id="btnSoundToggle" onclick="toggleSound()" class="px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 transition shrink-0" title="เปิด-ปิดเสียงเอฟเฟกต์รีเลย์">
+                    🔊
+                </button>
+
+                <button onclick="resetSystem()" class="px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition shrink-0">
+                    รีเซ็ต
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ==================== PAGE 1 : 3D FACTORY WORKBENCH & CONTROL CABINET ==================== -->
+    <main id="page1" class="max-w-7xl mx-auto p-2.5 sm:p-4 flex flex-col gap-2.5 sm:gap-3">
+        <!-- Top Status Bar (Live Telemetry — Order 2 on Mobile Portrait so 3D + Quick Controls appear FIRST!) -->
+        <section class="order-2 lg:order-1 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2">
+                <div class="text-[10px] text-slate-400">สถานะระบบไฟ 24V</div>
+                <div id="hudPowerState" class="text-xs sm:text-sm font-extrabold text-emerald-400 truncate">● พร้อมทำงาน (24V)</div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2">
+                <div class="text-[10px] text-slate-400">แรงดันขั้วมอเตอร์</div>
+                <div id="hudMotorVolt" class="text-xs sm:text-sm font-extrabold text-slate-200 font-mono truncate">0.0 V (หยุด)</div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2">
+                <div class="text-[10px] text-slate-400">มุมแขนดัด / เหล็กเส้น</div>
+                <div id="hudAngle" class="text-xs sm:text-sm font-extrabold text-amber-400 font-mono">0.0° / 0.0°</div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2">
+                <div class="text-[10px] text-slate-400">เซนเซอร์ S1 / S2</div>
+                <div id="hudSensors" class="text-xs sm:text-sm font-extrabold text-cyan-400">S1: ON | S2: OFF</div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2">
+                <div class="text-[10px] text-slate-400">เวลาต่อรอบ (Cycle Time)</div>
+                <div id="hudCycleTime" class="text-xs sm:text-sm font-extrabold text-purple-300 font-mono">0.00 s</div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2">
+                <div class="text-[10px] text-slate-400">จำนวนชิ้นงานสำเร็จ</div>
+                <div id="hudCycleCount" class="text-xs sm:text-sm font-extrabold text-emerald-300 font-mono">0 ชิ้น</div>
+            </div>
+        </section>
+
+        <!-- Main 3D Stage + Interactive Industrial Control Cabinet (Order 1 on Mobile Portrait!) -->
+        <div class="order-1 lg:order-2 grid grid-cols-1 lg:grid-cols-12 gap-3">
+            <!-- LEFT 8 COLS: 3D INTERACTIVE CANVAS -->
+            <div class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-2xl p-2 sm:p-3 shadow-xl flex flex-col">
+                <div class="flex flex-wrap items-center justify-between gap-1.5 pb-2 mb-2 border-b border-slate-800">
+                    <div class="flex items-center gap-1.5">
+                        <span class="px-1.5 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 text-[10px] sm:text-[11px] font-bold">3D</span>
+                        <span class="text-xs sm:text-sm font-bold text-white">โต๊ะเครื่องดัดเหล็ก & ตู้ควบคุม</span>
+                    </div>
+                    <!-- Camera Presets (scrollable row on narrow phones) -->
+                    <div class="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                        <button onclick="setCameraPreset('overview')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] sm:text-[11px] font-semibold text-slate-200 border border-slate-700 shrink-0">ภาพรวม</button>
+                        <button onclick="setCameraPreset('bender')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] sm:text-[11px] font-semibold text-slate-200 border border-slate-700 shrink-0">แท่นดัด</button>
+                        <button onclick="setCameraPreset('cabinet')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] sm:text-[11px] font-semibold text-slate-200 border border-slate-700 shrink-0">ตู้ไฟ</button>
+                        <button onclick="setCameraPreset('top')" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[10px] sm:text-[11px] font-semibold text-slate-200 border border-slate-700 shrink-0">มุมบน</button>
+                    </div>
+                </div>
+
+                <!-- 3D Viewport (Responsive portrait height so buttons below fit on the SAME screen!) -->
+                <div id="viewport3d" class="relative w-full h-[42vh] min-h-[250px] max-h-[380px] sm:h-[420px] sm:max-h-none lg:h-[490px] rounded-xl overflow-hidden bg-gradient-to-b from-slate-900 via-slate-950 to-slate-950 border border-slate-800">
+                    <!-- Subtle Floating Hint Badge -->
+                    <div class="pointer-events-none absolute top-1.5 left-1.5 z-10 bg-slate-950/55 backdrop-blur-sm border border-slate-700/50 px-2 py-0.5 rounded-md text-[10px] text-slate-300/90">
+                        👆 หมุน 360° | แตะปุ่มตู้ 3D
+                    </div>
+                    <!-- Touch-Friendly +/- Zoom Overlay Buttons -->
+                    <div class="absolute top-1.5 right-1.5 z-10 flex flex-col gap-1">
+                        <button onclick="zoomCamera3D(-1.0)" class="w-7 h-7 rounded-lg bg-slate-900/80 hover:bg-slate-800 active:scale-95 border border-slate-700 text-white font-extrabold text-sm flex items-center justify-center shadow" title="ซูมเข้า">+</button>
+                        <button onclick="zoomCamera3D(1.0)" class="w-7 h-7 rounded-lg bg-slate-900/80 hover:bg-slate-800 active:scale-95 border border-slate-700 text-white font-extrabold text-sm flex items-center justify-center shadow" title="ซูมออก">−</button>
+                    </div>
+                    <!-- Offline fallback message if Three.js CDN failed -->
+                    <div id="webglFallback" class="hidden absolute inset-0 flex flex-col items-center justify-center text-center p-6 bg-slate-950 text-slate-300">
+                        <div class="text-3xl mb-2">⚠️</div>
+                        <p class="font-bold text-sm">ไม่สามารถโหลดไลบรารี 3D (Three.js) ได้ในขณะนี้</p>
+                        <p class="text-xs text-slate-400 mt-1">กรุณาเชื่อมต่ออินเทอร์เน็ตแล้วรีเฟรชหน้า หรือสลับไปใช้งาน <strong>หน้า 2 : วงจรไฟฟ้า</strong> ได้ทันทีครับ</p>
+                    </div>
+                </div>
+
+                <!-- Slim 1-Line Status Strip OUTSIDE 3D Canvas (Zero obstruction!) -->
+                <div id="stage3dBadge" class="mt-1.5 px-2.5 py-1 rounded-lg bg-slate-950/90 border border-cyan-500/40 text-[11px] font-bold text-cyan-300 truncate">
+                    STEP 0 : จอดรอที่ S1 (0°) — พร้อมกด START
+                </div>
+
+                <!-- MOBILE PORTRAIT QUICK ACTION BAR (Visible immediately below 3D viewport on phones & tablets < lg!) -->
+                <div class="lg:hidden mt-2 grid grid-cols-4 gap-1.5">
+                    <button id="mobBtnStart" onclick="triggerStartSwitch()" class="col-span-2 py-2.5 px-2 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-700 active:scale-95 border border-emerald-400/60 text-white font-extrabold text-xs shadow-lg shadow-emerald-900/40 flex items-center justify-center gap-1.5">
+                        <span>🟢</span><span id="mobLblStart">กด START ดัดเหล็ก</span>
+                    </button>
+                    <button id="mobBtnEstop" onclick="toggleEstop()" class="py-2.5 px-1.5 rounded-xl bg-gradient-to-b from-red-600 to-red-800 active:scale-95 border-2 border-yellow-400 text-white font-black text-[11px] shadow flex flex-col items-center justify-center leading-tight">
+                        <span id="mobLblEstop">🚨 E-STOP</span>
+                    </button>
+                    <button onclick="loadNewSteelRod()" class="py-2.5 px-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-95 border border-indigo-400/50 text-white font-bold text-[11px] shadow flex flex-col items-center justify-center leading-tight">
+                        <span>🔩 เหล็กใหม่</span>
+                    </button>
+                </div>
+
+                <!-- Quick Bottom Controls under 3D View -->
+                <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-1 flex-wrap">
+                        <span class="text-[10px] sm:text-[11px] font-semibold text-slate-400">มุม S2:</span>
+                        <button id="ang_45" onclick="setTargetAngle(45)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300 hover:text-white border border-slate-700">45°</button>
+                        <button id="ang_90" onclick="setTargetAngle(90)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-amber-500 text-slate-950 border border-amber-400">90°</button>
+                        <button id="ang_120" onclick="setTargetAngle(120)" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300 hover:text-white border border-slate-700">120°</button>
+                        <!-- Mobile Speed Pill -->
+                        <div class="flex sm:hidden items-center gap-0.5 ml-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800">
+                            <button onclick="setSpeed(0.25)" class="px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-300" id="mspd_0.25">ช้า</button>
+                            <button onclick="setSpeed(0.5)" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-600 text-white" id="mspd_0.5">กลาง</button>
+                            <button onclick="setSpeed(1)" class="px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-300" id="mspd_1">เร็ว</button>
+                        </div>
+                    </div>
+
+                    <div class="hidden lg:flex items-center gap-2">
+                        <button id="btnLoadRod" onclick="loadNewSteelRod()" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white shadow transition">
+                            🔩 ใส่เหล็กเส้นใหม่
+                        </button>
+                        <button onclick="switchPage(2)" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/40 transition">
+                            ดูวงจรไหลสด ➔
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RIGHT 4 COLS: INDUSTRIAL CONTROL CABINET FACEPLATE -->
+            <div class="lg:col-span-4 flex flex-col gap-3">
+                <!-- Control Cabinet Panel -->
+                <div class="bg-gradient-to-b from-slate-800 to-slate-900 border-2 border-slate-600 rounded-2xl p-4 shadow-2xl space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-700 pb-2">
+                        <div>
+                            <div class="text-[10px] tracking-widest uppercase text-amber-400 font-bold">INDUSTRIAL CONTROL BOX</div>
+                            <h2 class="text-sm font-extrabold text-white">แผงควบคุมหน้าตู้ (220V / 24V DC)</h2>
+                        </div>
+                        <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-[10px] font-mono text-slate-300">IP54</span>
+                    </div>
+
+                    <!-- Pilot Indicator Lamps -->
+                    <div class="bg-slate-950/90 border border-slate-700 rounded-xl p-3">
+                        <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">ไฟสัญญาณสถานะ (Pilot Lamps)</div>
+                        <div class="grid grid-cols-4 gap-2 text-center">
+                            <div class="flex flex-col items-center gap-1">
+                                <div id="lampPower" class="w-6 h-6 rounded-full bg-emerald-500 pilot-glow-green border-2 border-slate-700 transition"></div>
+                                <span class="text-[10px] font-semibold text-slate-300">24V ON</span>
+                            </div>
+                            <div class="flex flex-col items-center gap-1">
+                                <div id="lampFwd" class="w-6 h-6 rounded-full bg-slate-800 border-2 border-slate-700 transition"></div>
+                                <span class="text-[10px] font-semibold text-slate-300">ดัด (+24V)</span>
+                            </div>
+                            <div class="flex flex-col items-center gap-1">
+                                <div id="lampRev" class="w-6 h-6 rounded-full bg-slate-800 border-2 border-slate-700 transition"></div>
+                                <span class="text-[10px] font-semibold text-slate-300">คืน (-24V)</span>
+                            </div>
+                            <div class="flex flex-col items-center gap-1">
+                                <div id="lampEstop" class="w-6 h-6 rounded-full bg-slate-800 border-2 border-slate-700 transition"></div>
+                                <span class="text-[10px] font-semibold text-slate-300">E-STOP</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Main Breaker 220V AC -->
+                    <div class="bg-slate-950/70 border border-slate-700 rounded-xl p-3 flex items-center justify-between gap-2">
+                        <div>
+                            <div class="text-xs font-bold text-white">⚡ เบรกเกอร์หลัก 220V AC</div>
+                            <div id="lblBreakerDesc" class="text-[10px] text-emerald-400">ON : จ่ายไฟเข้า Power Supply 24V</div>
+                        </div>
+                        <button id="btnBreaker" onclick="toggleBreaker()" class="px-3.5 py-2 rounded-lg font-extrabold text-xs bg-emerald-600 hover:bg-emerald-500 text-white shadow border border-emerald-400/50 transition min-w-[74px]">
+                            ON 🟢
+                        </button>
+                    </div>
+
+                    <!-- Big Physical Buttons: START & EMERGENCY STOP -->
+                    <div class="grid grid-cols-2 gap-3 pt-1">
+                        <!-- Green START Button -->
+                        <button id="btnCabinetStart" onclick="triggerStartSwitch()" class="group relative rounded-2xl p-3 bg-slate-950 border-2 border-emerald-500/60 hover:border-emerald-400 flex flex-col items-center justify-center gap-2 transition active:scale-95">
+                            <div id="capStartBtn" class="w-16 h-16 rounded-full bg-gradient-to-b from-emerald-400 to-emerald-700 border-4 border-slate-700 shadow-lg shadow-emerald-600/40 flex items-center justify-center font-extrabold text-xs text-white group-active:scale-95 transition">
+                                START
+                            </div>
+                            <div class="text-center">
+                                <div class="text-xs font-bold text-emerald-300">ปุ่มเริ่มดัด 1 รอบ</div>
+                                <div id="lblCabinetStartHint" class="text-[10px] text-slate-400">พร้อมกดที่ S1</div>
+                            </div>
+                        </button>
+
+                        <!-- Red Mushroom EMERGENCY STOP -->
+                        <button id="btnCabinetEstop" onclick="toggleEstop()" class="group relative rounded-2xl p-3 bg-slate-950 border-2 border-yellow-400/70 hover:border-yellow-300 flex flex-col items-center justify-center gap-2 transition active:scale-95">
+                            <div class="w-16 h-16 rounded-full bg-yellow-400 p-1.5 flex items-center justify-center shadow-lg">
+                                <div id="capEstopBtn" class="w-full h-full rounded-full bg-gradient-to-b from-red-500 to-red-800 border-2 border-red-300 flex items-center justify-center font-black text-[10px] text-white text-center leading-tight transition">
+                                    E-STOP
+                                </div>
+                            </div>
+                            <div class="text-center">
+                                <div class="text-xs font-bold text-rose-300">หยุดฉุกเฉิน (+24V)</div>
+                                <div id="lblCabinetEstopHint" class="text-[10px] text-slate-400">สถานะ: ปกติ</div>
+                            </div>
+                        </button>
+                    </div>
+
+                    <!-- Step-by-Step Controls (visible in Step Mode) -->
+                    <div id="cabinetStepBox" class="hidden bg-slate-950/80 border border-cyan-500/40 rounded-xl p-2.5 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-[11px] font-bold text-cyan-300">โหมดทีละสเต็ป (0–4)</span>
+                            <button onclick="nextStep()" class="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-bold">ถัดไป ➔</button>
+                        </div>
+                        <div class="grid grid-cols-5 gap-1">
+                            <button id="p1Step0" onclick="jumpToStep(0)" class="py-1 rounded text-[10px] font-bold bg-cyan-600 text-white">0:S1</button>
+                            <button id="p1Step1" onclick="jumpToStep(1)" class="py-1 rounded text-[10px] font-bold bg-slate-800 text-slate-400">1:SW</button>
+                            <button id="p1Step2" onclick="jumpToStep(2)" class="py-1 rounded text-[10px] font-bold bg-slate-800 text-slate-400">2:ดัด</button>
+                            <button id="p1Step3" onclick="jumpToStep(3)" class="py-1 rounded text-[10px] font-bold bg-slate-800 text-slate-400">3:S2</button>
+                            <button id="p1Step4" onclick="jumpToStep(4)" class="py-1 rounded text-[10px] font-bold bg-slate-800 text-slate-400">4:จบ</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Live Event Log -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3 shadow-lg flex-1 flex flex-col min-h-[145px]">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-1.5 mb-2">
+                        <span class="text-xs font-bold text-cyan-400">📋 บันทึกการทำงานเรียลไทม์ (Event Log)</span>
+                        <button onclick="clearEventLog()" class="text-[10px] text-slate-400 hover:text-white">ล้างบันทึก</button>
+                    </div>
+                    <div id="eventLogList" class="text-[11px] font-mono space-y-1 overflow-y-auto max-h-[140px] pr-1 text-slate-300"></div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- ==================== PAGE 2 : CONTROL & POWER CIRCUITS (FAULT SIMULATION) ==================== -->
+    <main id="page2" class="hidden max-w-7xl mx-auto p-3 sm:p-4 space-y-3">
+        <!-- COMPACT TRACK + STEP BAR -->
+        <section class="bg-slate-900 border border-slate-800 rounded-xl p-3 shadow-lg space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <span class="text-xs font-bold text-cyan-400">หน้า 2 : ผังวงจรควบคุม & กำลัง :</span>
+                    <span id="expTitle" class="text-xs sm:text-sm font-bold text-white">STEP 0 : จอดรอที่ S1 (R1 ติด)</span>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
+                    <div class="grid grid-cols-5 sm:flex items-center gap-1 w-full sm:w-auto">
+                        <button id="stepCard0" onclick="jumpToStep(0)" class="px-1.5 sm:px-2 py-1 rounded text-[10px] sm:text-[11px] font-bold bg-cyan-600 text-white">0:S1</button>
+                        <button id="stepCard1" onclick="jumpToStep(1)" class="px-1.5 sm:px-2 py-1 rounded text-[10px] sm:text-[11px] font-bold bg-slate-800 text-slate-400">1:SW</button>
+                        <button id="stepCard2" onclick="jumpToStep(2)" class="px-1.5 sm:px-2 py-1 rounded text-[10px] sm:text-[11px] font-bold bg-slate-800 text-slate-400">2:ดัด</button>
+                        <button id="stepCard3" onclick="jumpToStep(3)" class="px-1.5 sm:px-2 py-1 rounded text-[10px] sm:text-[11px] font-bold bg-slate-800 text-slate-400">3:S2</button>
+                        <button id="stepCard4" onclick="jumpToStep(4)" class="px-1.5 sm:px-2 py-1 rounded text-[10px] sm:text-[11px] font-bold bg-slate-800 text-slate-400">4:จบ</button>
+                    </div>
+                    <button id="btnNextStep" onclick="nextStep()" class="hidden px-3 py-1.5 rounded-lg text-xs font-bold bg-cyan-600 hover:bg-cyan-500 text-white shadow transition">
+                        ถัดไป ➔
+                    </button>
+                    <button onclick="toggleBreaker()" id="p2BreakerBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-700 text-white">220V: ON</button>
+                    <button onclick="toggleEstop()" id="p2EstopBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-800 border border-rose-500/50 text-rose-300">E-Stop: ปกติ</button>
+                </div>
+            </div>
+
+            <!-- Linear Track + Quick Buttons -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+                <div class="lg:col-span-7 relative h-16 bg-slate-950 rounded-lg border border-slate-800 flex items-center px-6">
+                    <div class="w-full h-2.5 bg-slate-800 rounded-full relative">
+                        <div onclick="toggleDevice('s1')" style="left: 10%;" class="cursor-pointer absolute -top-7 -translate-x-1/2 flex flex-col items-center">
+                            <span class="text-[10px] font-bold text-cyan-400 bg-cyan-950 border border-cyan-500/40 px-1.5 rounded">S1 (0°)</span>
+                            <div class="w-0.5 h-3 bg-cyan-400"></div>
+                        </div>
+                        <div onclick="toggleDevice('s2')" style="left: 90%;" class="cursor-pointer absolute -top-7 -translate-x-1/2 flex flex-col items-center">
+                            <span id="p2S2Label" class="text-[10px] font-bold text-purple-400 bg-purple-950 border border-purple-500/40 px-1.5 rounded">S2 (90°)</span>
+                            <div class="w-0.5 h-3 bg-purple-400"></div>
+                        </div>
+                        <div id="workpiece" style="left: calc(10% - 20px);" class="absolute -top-3 w-12 h-8 rounded bg-gradient-to-br from-amber-400 to-orange-500 border border-white shadow flex items-center justify-center text-[10px] font-extrabold text-slate-950 transition-all duration-100">
+                            แขนดัด
+                        </div>
+                    </div>
+                </div>
+
+                <div class="lg:col-span-5 grid grid-cols-3 gap-2">
+                    <button id="btnPressSwitch" onclick="triggerStartSwitch()" class="p-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold text-xs flex flex-col items-center justify-center transition">
+                        <span>กด Switch</span>
+                        <span id="lblSwitchHint" class="text-[10px] font-normal text-emerald-100">พร้อมกด</span>
+                    </button>
+                    <button onclick="toggleDevice('s1')" class="p-2 rounded-lg bg-slate-950 border border-cyan-500/40 hover:border-cyan-400 text-cyan-300 font-bold text-xs flex flex-col items-center justify-center transition">
+                        <span>สลับ S1</span>
+                        <span id="lblS1Status" class="text-[10px] font-normal text-emerald-400">S1 จับ (ON)</span>
+                    </button>
+                    <button onclick="toggleDevice('s2')" class="p-2 rounded-lg bg-slate-950 border border-purple-500/40 hover:border-purple-400 text-purple-300 font-bold text-xs flex flex-col items-center justify-center transition">
+                        <span>สลับ S2</span>
+                        <span id="lblS2Status" class="text-[10px] font-normal text-slate-400">S2 ปล่อย (OFF)</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- FAULT / DIAGNOSTIC ALERT BANNER -->
+            <div id="faultBanner" class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-950/60 border border-emerald-500/40 text-xs">
+                <div class="flex items-center gap-2">
+                    <span id="faultIcon" class="text-sm">✅</span>
+                    <span id="faultText" class="font-semibold text-emerald-300">สถานะวงจรปกติ (คลิกที่หน้าสัมผัส/สวิตช์/คอยล์ใดก็ได้ในแผนผังเพื่อจำลองการตัดต่อหรือลัดวงจร)</span>
+                </div>
+                <button id="btnClearForce" onclick="clearForcedOverrides()" class="hidden px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] shrink-0 transition">
+                    ล้างค่าบังคับทั้งหมด
+                </button>
+            </div>
+        </section>
+
+        <!-- CIRCUIT SCHEMATICS (SIDE BY SIDE) -->
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-3">
+            <!-- LEFT PANEL: 24V DC CONTROL CIRCUIT -->
+            <div class="xl:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-3 shadow-lg flex flex-col">
+                <div class="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-800 pb-2 mb-2">
+                    <h3 class="text-xs sm:text-sm font-bold text-emerald-400">ส่วนที่ 1 : Control Circuit (แตะจุดใดก็ได้)</h3>
+                    <div class="flex items-center gap-1.5">
+                        <button onclick="toggleCircuitZoom()" id="btnCircuitZoom" class="sm:hidden text-[10px] bg-slate-800 text-cyan-300 px-2 py-0.5 rounded border border-cyan-500/40 font-semibold">🔍 ขยายกดง่าย</button>
+                        <button onclick="toggleSensorType()" id="badgeSensorWire" class="text-[11px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded border border-amber-500/40 font-semibold">NPN (LOW)</button>
+                    </div>
+                </div>
+
+                <div class="w-full overflow-x-auto flex-1 flex items-center justify-start sm:justify-center bg-slate-950 rounded-lg border border-slate-800/80 p-1">
+                    <svg id="svgControlCircuit" viewBox="0 0 820 490" class="w-full h-auto">
+                        <defs>
+                            <pattern id="gridPattern" width="20" height="20" patternUnits="userSpaceOnUse">
+                                <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#1e293b" stroke-width="0.5"/>
+                            </pattern>
+                        </defs>
+                        <rect width="820" height="490" fill="url(#gridPattern)" />
+
+                        <!-- TOP & BOTTOM BUS -->
+                        <line id="bus_ctrl_24v" x1="20" y1="32" x2="800" y2="32" class="wire-bus-24v" />
+                        <text id="txt_ctrl_24v" x="20" y="22" fill="#f87171" font-size="14" font-weight="bold">+24V (ผ่าน Breaker + E-Stop)</text>
+                        <line x1="20" y1="455" x2="800" y2="455" class="wire-bus-0v" />
+                        <text x="20" y="476" fill="#60a5fa" font-size="14" font-weight="bold">0V</text>
+
+                        <!-- 2-CHANNEL RELAY BOARD BOX -->
+                        <rect x="30" y="52" width="245" height="200" rx="8" fill="rgba(220,38,38,0.06)" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="4,4" />
+                        <text x="40" y="69" fill="#fca5a5" font-size="11" font-weight="bold">บอร์ด 2 ช่อง (24VDC)</text>
+
+                        <line id="w_dc_plus" x1="55" y1="32" x2="55" y2="90" class="wire-active" />
+                        <text x="36" y="88" fill="#f87171" font-size="9" font-weight="bold">DC+</text>
+                        <line x1="55" y1="215" x2="55" y2="455" class="wire-gnd-active" />
+                        <text x="36" y="228" fill="#60a5fa" font-size="9" font-weight="bold">DC-</text>
+
+                        <!-- RUNG 1: S1 -> R1 -->
+                        <line id="w_r1_top" x1="115" y1="32" x2="115" y2="105" class="wire-active" />
+                        <g onclick="toggleDevice('r1')" class="clickable-device">
+                            <rect id="box_R1" x="97" y="105" width="36" height="44" rx="4" fill="#0284c7" stroke="#38bdf8" stroke-width="2" />
+                            <text x="115" y="132" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="bold">R1</text>
+                            <text id="tag_r1" x="115" y="99" text-anchor="middle" class="forced-badge"></text>
+                            <rect x="103" y="162" width="24" height="14" rx="2" fill="#1d4ed8" />
+                            <text x="115" y="172" text-anchor="middle" fill="#ffffff" font-size="8.5" font-weight="bold">IN1</text>
+                        </g>
+                        <line id="w_r1_s1" x1="115" y1="149" x2="115" y2="280" class="wire-active" />
+
+                        <g onclick="toggleDevice('s1')" class="clickable-device">
+                            <rect x="75" y="270" width="90" height="55" rx="6" fill="rgba(6,182,212,0.08)" stroke="rgba(6,182,212,0.4)" stroke-dasharray="3,3" />
+                            <circle cx="115" cy="280" r="3.5" fill="#22d3ee" />
+                            <circle cx="115" cy="317" r="3.5" fill="#22d3ee" />
+                            <line id="blade_S1" x1="115" y1="317" x2="115" y2="280" stroke="#10b981" stroke-width="3" />
+                            <text x="124" y="302" fill="#22d3ee" font-size="11" font-weight="bold">Prox S1</text>
+                        </g>
+                        <line id="w_s1_0v" x1="115" y1="317" x2="115" y2="455" class="wire-gnd-active" />
+
+                        <!-- RUNG 2: S2 -> R2 -->
+                        <line id="w_r2_top" x1="215" y1="32" x2="215" y2="105" class="wire-active" />
+                        <g onclick="toggleDevice('r2')" class="clickable-device">
+                            <rect id="box_R2" x="197" y="105" width="36" height="44" rx="4" fill="#0284c7" stroke="#38bdf8" stroke-width="2" />
+                            <text x="215" y="132" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="bold">R2</text>
+                            <text id="tag_r2" x="215" y="99" text-anchor="middle" class="forced-badge"></text>
+                            <rect x="203" y="162" width="24" height="14" rx="2" fill="#1d4ed8" />
+                            <text x="215" y="172" text-anchor="middle" fill="#ffffff" font-size="8.5" font-weight="bold">IN2</text>
+                        </g>
+                        <line id="w_r2_s2" x1="215" y1="149" x2="215" y2="280" class="wire-active" />
+
+                        <g onclick="toggleDevice('s2')" class="clickable-device">
+                            <rect x="178" y="270" width="90" height="55" rx="6" fill="rgba(168,85,247,0.08)" stroke="rgba(168,85,247,0.4)" stroke-dasharray="3,3" />
+                            <circle cx="215" cy="280" r="3.5" fill="#c084fc" />
+                            <circle cx="215" cy="317" r="3.5" fill="#c084fc" />
+                            <line id="blade_S2" x1="215" y1="317" x2="199" y2="283" stroke="#94a3b8" stroke-width="3" />
+                            <text x="224" y="302" fill="#c084fc" font-size="11" font-weight="bold">Prox S2</text>
+                        </g>
+                        <line id="w_s2_0v" x1="215" y1="317" x2="215" y2="455" class="wire-inactive" />
+
+                        <!-- RUNG 3: MY2N RELAY 1 (ดัด / วิ่งขวา) -->
+                        <line id="w_r3_top" x1="345" y1="32" x2="345" y2="72" class="wire-active" />
+                        <g onclick="toggleDevice('cnt_r1_no')" class="clickable-device">
+                            <rect x="310" y="62" width="95" height="55" rx="4" fill="transparent" />
+                            <text x="313" y="69" fill="#38bdf8" font-size="9" font-weight="bold">COM</text>
+                            <circle cx="345" cy="72" r="3" fill="#e2e8f0" />
+                            <circle cx="345" cy="107" r="3" fill="#e2e8f0" />
+                            <text x="320" y="113" fill="#38bdf8" font-size="9" font-weight="bold">NO</text>
+                            <line id="cnt_R1_NO" x1="345" y1="107" x2="345" y2="72" stroke="#10b981" stroke-width="3" />
+                            <text x="353" y="93" fill="#38bdf8" font-size="10" font-weight="bold">R1 (NO)</text>
+                            <text id="tag_cnt_r1_no" x="353" y="104" class="forced-badge"></text>
+                        </g>
+
+                        <line id="w_r1no_sw" x1="345" y1="107" x2="345" y2="145" class="wire-active" />
+
+                        <g onclick="toggleDevice('sw')" class="clickable-device">
+                            <rect x="315" y="138" width="85" height="45" fill="transparent" />
+                            <circle cx="345" cy="145" r="3.5" fill="#e2e8f0" />
+                            <circle cx="345" cy="180" r="3.5" fill="#e2e8f0" />
+                            <line id="blade_Switch" x1="345" y1="180" x2="330" y2="148" stroke="#94a3b8" stroke-width="3" />
+                            <text x="354" y="166" fill="#34d399" font-size="11" font-weight="bold">START</text>
+                            <text id="tag_sw" x="354" y="177" class="forced-badge"></text>
+                        </g>
+
+                        <line id="w_r3_hold_top" x1="455" y1="32" x2="455" y2="107" class="wire-active" />
+                        <g onclick="toggleDevice('cnt_rly1_hold')" class="clickable-device">
+                            <rect x="420" y="96" width="100" height="58" rx="4" fill="transparent" />
+                            <text x="422" y="104" fill="#fbbf24" font-size="9" font-weight="bold">9(COM)</text>
+                            <circle cx="455" cy="107" r="3" fill="#e2e8f0" />
+                            <circle cx="455" cy="145" r="3" fill="#e2e8f0" />
+                            <text x="426" y="151" fill="#fbbf24" font-size="9" font-weight="bold">5(NO)</text>
+                            <line id="cnt_Rly1_hold" x1="455" y1="145" x2="440" y2="110" stroke="#94a3b8" stroke-width="3" />
+                            <text x="464" y="130" fill="#fbbf24" font-size="10" font-weight="bold">Rly1 Hold</text>
+                            <text id="tag_cnt_rly1_hold" x="464" y="141" class="forced-badge"></text>
+                        </g>
+
+                        <polyline id="w_rly1_hold_merge" points="455,145 455,202 345,202" fill="none" class="wire-inactive" />
+                        <line id="w_sw_to_r2nc" x1="345" y1="180" x2="345" y2="228" class="wire-inactive" />
+
+                        <g onclick="toggleDevice('cnt_r2_nc')" class="clickable-device">
+                            <rect x="310" y="218" width="95" height="55" rx="4" fill="transparent" />
+                            <text x="313" y="225" fill="#c084fc" font-size="9" font-weight="bold">COM</text>
+                            <circle cx="345" cy="228" r="3" fill="#e2e8f0" />
+                            <circle cx="345" cy="263" r="3" fill="#e2e8f0" />
+                            <text x="320" y="269" fill="#c084fc" font-size="9" font-weight="bold">NC</text>
+                            <line id="cnt_R2_NC" x1="345" y1="263" x2="352" y2="229" stroke="#10b981" stroke-width="3" />
+                            <line x1="338" y1="245" x2="355" y2="245" stroke="#10b981" stroke-width="2" />
+                            <text x="358" y="248" fill="#c084fc" font-size="10" font-weight="bold">R2 (NC)</text>
+                            <text id="tag_cnt_r2_nc" x="358" y="259" class="forced-badge"></text>
+                        </g>
+
+                        <line id="w_to_coil_Rly1" x1="345" y1="263" x2="345" y2="305" class="wire-inactive" />
+                        <g onclick="toggleDevice('relay1')" class="clickable-device">
+                            <text x="316" y="300" fill="#f87171" font-size="10" font-weight="bold">14+</text>
+                            <rect id="coil_Relay1" x="327" y="305" width="36" height="46" rx="4" fill="#1e293b" stroke="#94a3b8" stroke-width="2" />
+                            <circle id="led_Relay1" cx="335" cy="342" r="3.5" fill="#334155" />
+                            <text x="369" y="325" fill="#fbbf24" font-size="11" font-weight="bold">Relay 1</text>
+                            <text x="369" y="340" fill="#94a3b8" font-size="10">(ดัด / ขวา ➔)</text>
+                            <text id="tag_relay1" x="369" y="352" class="forced-badge"></text>
+                            <text x="318" y="365" fill="#60a5fa" font-size="10" font-weight="bold">13-</text>
+                        </g>
+                        <line id="w_Rly1_0v" x1="345" y1="351" x2="345" y2="455" class="wire-inactive" />
+
+                        <!-- RUNG 4: MY2N RELAY 2 (คืนกลับ / ซ้าย) -->
+                        <line id="w_r4_top" x1="585" y1="32" x2="585" y2="107" class="wire-active" />
+                        <g onclick="toggleDevice('cnt_r2_no')" class="clickable-device">
+                            <rect x="550" y="96" width="95" height="58" rx="4" fill="transparent" />
+                            <text x="553" y="104" fill="#c084fc" font-size="9" font-weight="bold">COM</text>
+                            <circle cx="585" cy="107" r="3" fill="#e2e8f0" />
+                            <circle cx="585" cy="145" r="3" fill="#e2e8f0" />
+                            <text x="560" y="151" fill="#c084fc" font-size="9" font-weight="bold">NO</text>
+                            <line id="cnt_R2_NO" x1="585" y1="145" x2="570" y2="110" stroke="#94a3b8" stroke-width="3" />
+                            <text x="593" y="130" fill="#c084fc" font-size="10" font-weight="bold">R2 (NO)</text>
+                            <text id="tag_cnt_r2_no" x="593" y="141" class="forced-badge"></text>
+                        </g>
+
+                        <line id="w_r4_hold_top" x1="685" y1="32" x2="685" y2="107" class="wire-active" />
+                        <g onclick="toggleDevice('cnt_rly2_hold')" class="clickable-device">
+                            <rect x="650" y="96" width="100" height="58" rx="4" fill="transparent" />
+                            <text x="652" y="104" fill="#fb7185" font-size="9" font-weight="bold">9(COM)</text>
+                            <circle cx="685" cy="107" r="3" fill="#e2e8f0" />
+                            <circle cx="685" cy="145" r="3" fill="#e2e8f0" />
+                            <text x="656" y="151" fill="#fb7185" font-size="9" font-weight="bold">5(NO)</text>
+                            <line id="cnt_Rly2_hold" x1="685" y1="145" x2="670" y2="110" stroke="#94a3b8" stroke-width="3" />
+                            <text x="694" y="130" fill="#fb7185" font-size="10" font-weight="bold">Rly2 Hold</text>
+                            <text id="tag_cnt_rly2_hold" x="694" y="141" class="forced-badge"></text>
+                        </g>
+                        <polyline id="w_r2_hold_bot" points="685,145 685,202 585,202" fill="none" class="wire-inactive" />
+
+                        <line id="w_r2no_to_r1nc" x1="585" y1="145" x2="585" y2="228" class="wire-inactive" />
+                        <g onclick="toggleDevice('cnt_r1_nc')" class="clickable-device">
+                            <rect x="550" y="218" width="95" height="55" rx="4" fill="transparent" />
+                            <text x="553" y="225" fill="#38bdf8" font-size="9" font-weight="bold">COM</text>
+                            <circle cx="585" cy="228" r="3" fill="#e2e8f0" />
+                            <circle cx="585" cy="263" r="3" fill="#e2e8f0" />
+                            <text x="560" y="269" fill="#38bdf8" font-size="9" font-weight="bold">NC</text>
+                            <line id="cnt_R1_NC" x1="585" y1="263" x2="592" y2="229" stroke="#10b981" stroke-width="3" />
+                            <line x1="578" y1="245" x2="595" y2="245" stroke="#10b981" stroke-width="2" />
+                            <text x="598" y="248" fill="#38bdf8" font-size="10" font-weight="bold">R1 (NC)</text>
+                            <text id="tag_cnt_r1_nc" x="598" y="259" class="forced-badge"></text>
+                        </g>
+
+                        <line id="w_to_coil_Rly2" x1="585" y1="263" x2="585" y2="305" class="wire-inactive" />
+                        <g onclick="toggleDevice('relay2')" class="clickable-device">
+                            <text x="556" y="300" fill="#f87171" font-size="10" font-weight="bold">14+</text>
+                            <rect id="coil_Relay2" x="567" y="305" width="36" height="46" rx="4" fill="#1e293b" stroke="#94a3b8" stroke-width="2" />
+                            <circle id="led_Relay2" cx="575" cy="342" r="3.5" fill="#334155" />
+                            <text x="609" y="325" fill="#fb7185" font-size="11" font-weight="bold">Relay 2</text>
+                            <text x="609" y="340" fill="#94a3b8" font-size="10">(⬅ คืนกลับ)</text>
+                            <text id="tag_relay2" x="609" y="352" class="forced-badge"></text>
+                            <text x="558" y="365" fill="#60a5fa" font-size="10" font-weight="bold">13-</text>
+                        </g>
+                        <line id="w_Rly2_0v" x1="585" y1="351" x2="585" y2="455" class="wire-inactive" />
+                    </svg>
+                </div>
+            </div>
+
+            <!-- RIGHT PANEL: H-BRIDGE MOTOR POWER CIRCUIT -->
+            <div class="xl:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-3 shadow-lg flex flex-col">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2 mb-2">
+                    <h3 class="text-xs sm:text-sm font-bold text-rose-400">ส่วนที่ 2 : Motor Power (คลิกสลับขา 8/4 จำลองช็อตได้)</h3>
+                    <span class="text-[11px] bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded border border-emerald-500/40 font-semibold">H-Bridge 24V</span>
+                </div>
+
+                <div class="w-full overflow-x-auto flex-1 flex items-center justify-center bg-slate-950 rounded-lg border border-slate-800/80 p-1">
+                    <svg viewBox="0 0 460 490" class="w-full h-auto max-w-[460px]">
+                        <rect width="460" height="490" fill="url(#gridPattern)" />
+
+                        <line id="bus_pwr_24v" x1="25" y1="32" x2="435" y2="32" class="wire-bus-24v" />
+                        <text id="txt_pwr_24v" x="25" y="22" fill="#f87171" font-size="14" font-weight="bold">+24V (เข้าขา 8 NO)</text>
+
+                        <line id="bus_pwr_0v" x1="25" y1="455" x2="435" y2="455" class="wire-bus-0v" />
+                        <text x="25" y="476" fill="#60a5fa" font-size="14" font-weight="bold">0V (เข้าขา 4 NC)</text>
+
+                        <!-- LEFT LEG: MY2N RELAY 1 -->
+                        <line id="w_pwr_leg1_top" x1="130" y1="32" x2="130" y2="115" class="wire-active" />
+                        <circle cx="130" cy="115" r="4" fill="#ef4444" />
+                        <text x="110" y="106" fill="#f87171" font-size="12" font-weight="bold">8(NO)</text>
+
+                        <line x1="80" y1="455" x2="80" y2="155" class="wire-gnd-active" />
+                        <line x1="80" y1="155" x2="105" y2="155" class="wire-gnd-active" />
+                        <circle cx="105" cy="155" r="4" fill="#3b82f6" />
+                        <text x="60" y="148" fill="#60a5fa" font-size="12" font-weight="bold">4(NC)</text>
+
+                        <g onclick="toggleDevice('pwr1')" class="clickable-device">
+                            <rect x="92" y="92" width="134" height="86" rx="8" fill="rgba(251,191,36,0.06)" stroke="rgba(251,191,36,0.35)" stroke-dasharray="3,3" />
+                            <circle cx="130" cy="170" r="4.5" fill="#fbbf24" />
+                            <text x="140" y="176" fill="#fbbf24" font-size="12" font-weight="bold">12(COM)</text>
+                            <text x="148" y="132" fill="#fbbf24" font-size="12" font-weight="bold">Relay 1</text>
+                            <text x="148" y="147" fill="#94a3b8" font-size="10">(คลิกสลับขา)</text>
+                            <text id="tag_pwr1" x="148" y="160" class="forced-badge"></text>
+                            <line id="pwr_Rly1_Blade" x1="130" y1="170" x2="105" y2="155" stroke="#3b82f6" stroke-width="3.5" />
+                        </g>
+
+                        <line id="w_pwr_rly1_m" x1="130" y1="170" x2="130" y2="275" class="wire-gnd-active" />
+                        <polyline id="w_pwr_m_left" points="130,275 190,275" fill="none" class="wire-gnd-active" />
+                        <text id="lblPolLeft" x="138" y="265" fill="#60a5fa" font-size="13" font-weight="bold">0V</text>
+
+                        <!-- RIGHT LEG: MY2N RELAY 2 -->
+                        <line id="w_pwr_leg2_top" x1="330" y1="32" x2="330" y2="115" class="wire-active" />
+                        <circle cx="330" cy="115" r="4" fill="#ef4444" />
+                        <text x="340" y="106" fill="#f87171" font-size="12" font-weight="bold">8(NO)</text>
+
+                        <line x1="380" y1="455" x2="380" y2="155" class="wire-gnd-active" />
+                        <line x1="380" y1="155" x2="355" y2="155" class="wire-gnd-active" />
+                        <circle cx="355" cy="155" r="4" fill="#3b82f6" />
+                        <text x="362" y="148" fill="#60a5fa" font-size="12" font-weight="bold">4(NC)</text>
+
+                        <g onclick="toggleDevice('pwr2')" class="clickable-device">
+                            <rect x="234" y="92" width="134" height="86" rx="8" fill="rgba(251,113,133,0.06)" stroke="rgba(251,113,133,0.35)" stroke-dasharray="3,3" />
+                            <circle cx="330" cy="170" r="4.5" fill="#fb7185" />
+                            <text x="270" y="176" fill="#fb7185" font-size="12" font-weight="bold">12(COM)</text>
+                            <text x="245" y="132" fill="#fb7185" font-size="12" font-weight="bold">Relay 2</text>
+                            <text x="245" y="147" fill="#94a3b8" font-size="10">(คลิกสลับขา)</text>
+                            <text id="tag_pwr2" x="245" y="160" class="forced-badge"></text>
+                            <line id="pwr_Rly2_Blade" x1="330" y1="170" x2="355" y2="155" stroke="#3b82f6" stroke-width="3.5" />
+                        </g>
+
+                        <line id="w_pwr_rly2_m" x1="330" y1="170" x2="330" y2="275" class="wire-gnd-active" />
+                        <polyline id="w_pwr_m_right" points="330,275 270,275" fill="none" class="wire-gnd-active" />
+                        <text id="lblPolRight" x="292" y="265" fill="#60a5fa" font-size="13" font-weight="bold">0V</text>
+
+                        <!-- SHORT CIRCUIT SPARK OVERLAY -->
+                        <g id="shortCircuitSpark" class="hidden" transform="translate(230, 215)">
+                            <polygon points="0,-24 8,-8 26,-12 12,2 24,18 6,12 0,28 -6,12 -24,18 -12,2 -26,-12 -8,-8" fill="#facc15" stroke="#ef4444" stroke-width="2" />
+                            <text x="0" y="4" text-anchor="middle" fill="#7f1d1d" font-size="10" font-weight="900">SHORT!</text>
+                        </g>
+
+                        <!-- CENTER MOTOR -->
+                        <g transform="translate(230, 275)">
+                            <circle id="motorOuterRing" cx="0" cy="0" r="44" fill="#0f172a" stroke="#64748b" stroke-width="4" />
+                            <g id="motorRotor">
+                                <line x1="0" y1="-34" x2="0" y2="34" stroke="#475569" stroke-width="3" />
+                                <line x1="-34" y1="0" x2="34" y2="0" stroke="#475569" stroke-width="3" />
+                                <circle cx="0" cy="0" r="22" fill="#1e293b" stroke="#94a3b8" stroke-width="2" />
+                            </g>
+                            <text x="0" y="7" text-anchor="middle" fill="#ffffff" font-size="22" font-weight="bold">M</text>
+                        </g>
+
+                        <!-- Direction Banner -->
+                        <g transform="translate(230, 360)">
+                            <rect id="svgMotorBannerBg" x="-145" y="-18" width="290" height="36" rx="18" fill="#1e293b" stroke="#334155" stroke-width="1.5" />
+                            <text id="svgMotorDirText" x="0" y="5" text-anchor="middle" fill="#94a3b8" font-size="12.5" font-weight="bold">หยุดนิ่ง (0V - 0V)</text>
+                        </g>
+                    </svg>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- ==================== PAGE 3 : HARDWARE MANUAL, SAFETY & PIN-TO-PIN TABLE ==================== -->
+    <main id="page3" class="hidden max-w-7xl mx-auto p-4 sm:p-6 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <h2 class="text-base sm:text-lg font-bold text-white">หน้า 3 : คู่มืออุปกรณ์ ขารีเลย์ ตารางไล่สาย Pin-to-Pin และระบบความปลอดภัย</h2>
+                <p class="text-xs text-slate-400">เอกสารประกอบกรณีศึกษาสำหรับงานติดตั้งหน้างานจริงและผู้เรียนสาขาเมคคาทรอนิกส์</p>
+            </div>
+            <div class="flex items-center gap-2">
+                <button onclick="switchPage(1)" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white transition">
+                    ⬅ กลับหน้า 3 มิติ
+                </button>
+                <button onclick="switchPage(2)" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 transition">
+                    ดูวงจรไฟฟ้า
+                </button>
+            </div>
+        </div>
+
+        <!-- SAFETY INSTALLATION NOTE (Breaker 220V + Emergency Stop) -->
+        <section class="bg-amber-950/30 border border-amber-500/40 rounded-2xl p-4 shadow-lg">
+            <h3 class="text-sm font-bold text-amber-300 mb-2">🛡️ ข้อกำหนดความปลอดภัยในการติดตั้งใช้งานจริง (เพิ่มเติมจากผังลอจิกหลัก)</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-slate-200">
+                <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3">
+                    <div class="font-bold text-cyan-300 mb-1">1. เบรกเกอร์ป้องกันไฟเข้า 220V AC (Main Circuit Breaker)</div>
+                    <p class="text-slate-300 leading-relaxed">ติดตั้งเบรกเกอร์ (MCB) คั่นกลางสายไฟบ้าน 220V AC ก่อนเข้าขั้ว L/N ของ Switching Power Supply (24V DC) เพื่อป้องกันกระแสเกิน ไฟลัดวงจร และใช้ตัดไฟหลักเมื่อซ่อมบำรุง</p>
+                </div>
+                <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3">
+                    <div class="font-bold text-rose-300 mb-1">2. ปุ่มหยุดฉุกเฉิน (Emergency Stop) ตัดสายไฟหลัก +24V</div>
+                    <p class="text-slate-300 leading-relaxed">ต่อหน้าสัมผัสปกติปิด (NC) ของปุ่ม Emergency Stop อนุกรมกับสายจ่ายไฟหลักเส้นเดียว (+24V DC) ออกจาก Power Supply ก่อนเข้าบัสวงจรควบคุมและวงจรกำลัง เพื่อให้กดตัดหยุดมอเตอร์และรีเลย์ทั้งหมดได้ทันทีเมื่อเกิดเหตุฉุกเฉิน</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- HARDWARE PINOUT REFERENCE -->
+        <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <!-- Card 1: 2-Channel Relay Module (R1, R2) -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg flex flex-col sm:flex-row items-center gap-4">
+                <svg viewBox="0 0 190 175" class="w-40 h-36 shrink-0 bg-slate-950 rounded-xl border border-slate-800 p-1.5">
+                    <rect x="10" y="12" width="170" height="150" rx="8" fill="#7f1d1d" stroke="#ef4444" stroke-width="1.5" />
+                    <rect x="20" y="18" width="68" height="22" rx="3" fill="#1d4ed8" stroke="#93c5fd" stroke-width="1" />
+                    <text x="54" y="32" text-anchor="middle" fill="#ffffff" font-size="8" font-weight="bold">NO  COM  NC</text>
+                    <rect x="102" y="18" width="68" height="22" rx="3" fill="#1d4ed8" stroke="#93c5fd" stroke-width="1" />
+                    <text x="136" y="32" text-anchor="middle" fill="#ffffff" font-size="8" font-weight="bold">NO  COM  NC</text>
+                    <rect x="22" y="44" width="64" height="68" rx="4" fill="#0284c7" stroke="#38bdf8" stroke-width="1.5" />
+                    <text x="54" y="75" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="bold">R1</text>
+                    <text x="54" y="92" text-anchor="middle" fill="#e0f2fe" font-size="8">24VDC</text>
+                    <rect x="104" y="44" width="64" height="68" rx="4" fill="#0284c7" stroke="#38bdf8" stroke-width="1.5" />
+                    <text x="136" y="75" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="bold">R2</text>
+                    <text x="136" y="92" text-anchor="middle" fill="#e0f2fe" font-size="8">24VDC</text>
+                    <rect x="22" y="122" width="22" height="26" rx="2" fill="#eab308" />
+                    <text x="33" y="138" text-anchor="middle" fill="#0f172a" font-size="7" font-weight="bold">H/L</text>
+                    <rect x="52" y="124" width="116" height="24" rx="3" fill="#1d4ed8" stroke="#93c5fd" stroke-width="1" />
+                    <text x="110" y="139" text-anchor="middle" fill="#ffffff" font-size="8.5" font-weight="bold">DC+  DC-  IN1  IN2</text>
+                </svg>
+                <div class="text-xs space-y-1.5 flex-1">
+                    <span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 font-bold">1) บอร์ดรีเลย์ 2 ช่อง TONGLING JQC-3FF-S-Z (R1, R2)</span>
+                    <ul class="text-slate-300 space-y-1 pt-1">
+                        <li>• <strong>สกรูล่าง:</strong> <code class="text-red-400">DC+</code> (+24V), <code class="text-blue-400">DC-</code> (0V), <code class="text-cyan-300">IN1</code> (S1), <code class="text-purple-300">IN2</code> (S2)</li>
+                        <li>• <strong>สกรูบน:</strong> <code class="text-amber-300">NO</code>, <code class="text-amber-300">COM</code>, <code class="text-amber-300">NC</code> แยกอิสระช่องละ 3 สกรู</li>
+                        <li>• <strong>จัมเปอร์เหลือง:</strong> NPN = LOW / PNP = HIGH</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Card 2: OMRON MY2N 8-Pin Diagram -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg flex flex-col sm:flex-row items-center gap-4">
+                <svg viewBox="0 0 190 175" class="w-40 h-36 shrink-0 bg-slate-950 rounded-xl border border-slate-800 p-1.5">
+                    <rect x="18" y="8" width="154" height="158" rx="8" fill="#1e293b" stroke="#94a3b8" stroke-width="1.5" />
+                    <text x="95" y="23" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="bold">OMRON MY2N</text>
+                    <text x="34" y="46" fill="#fb7185" font-size="11" font-weight="bold">1</text>
+                    <line x1="46" y1="42" x2="68" y2="42" stroke="#e2e8f0" stroke-width="2" />
+                    <line x1="68" y1="42" x2="68" y2="50" stroke="#e2e8f0" stroke-width="2" />
+                    <text x="34" y="74" fill="#34d399" font-size="11" font-weight="bold">5</text>
+                    <line x1="46" y1="70" x2="58" y2="70" stroke="#e2e8f0" stroke-width="2" />
+                    <line x1="58" y1="64" x2="58" y2="70" stroke="#e2e8f0" stroke-width="2" />
+                    <text x="34" y="102" fill="#fbbf24" font-size="11" font-weight="bold">9</text>
+                    <polyline points="46,98 66,98 66,46" fill="none" stroke="#fbbf24" stroke-width="2" />
+                    <text x="148" y="46" fill="#fb7185" font-size="11" font-weight="bold">4</text>
+                    <line x1="122" y1="42" x2="144" y2="42" stroke="#e2e8f0" stroke-width="2" />
+                    <line x1="122" y1="42" x2="122" y2="50" stroke="#e2e8f0" stroke-width="2" />
+                    <text x="148" y="74" fill="#34d399" font-size="11" font-weight="bold">8</text>
+                    <line x1="132" y1="70" x2="144" y2="70" stroke="#e2e8f0" stroke-width="2" />
+                    <line x1="132" y1="64" x2="132" y2="70" stroke="#e2e8f0" stroke-width="2" />
+                    <text x="142" y="102" fill="#fbbf24" font-size="11" font-weight="bold">12</text>
+                    <polyline points="140,98 124,98 124,46" fill="none" stroke="#fbbf24" stroke-width="2" />
+                    <rect x="78" y="122" width="34" height="16" rx="2" fill="none" stroke="#e2e8f0" stroke-width="1.8" />
+                    <line x1="46" y1="130" x2="78" y2="130" stroke="#60a5fa" stroke-width="2" />
+                    <line x1="112" y1="130" x2="144" y2="130" stroke="#f87171" stroke-width="2" />
+                    <circle cx="58" cy="114" r="5" fill="#22c55e" />
+                    <polygon points="104,110 104,118 96,114" fill="#f87171" />
+                    <text x="30" y="148" fill="#60a5fa" font-size="11" font-weight="bold">13 (-)</text>
+                    <text x="132" y="148" fill="#f87171" font-size="11" font-weight="bold">14 (+)</text>
+                </svg>
+                <div class="text-xs space-y-1.5 flex-1">
+                    <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold">2) OMRON MY2N 8 ขา (Relay 1, Relay 2)</span>
+                    <ul class="text-slate-300 space-y-1 pt-1">
+                        <li>• <strong>คอยล์:</strong> ขา <code class="text-red-400">14 (+)</code> เข้า +24V | ขา <code class="text-blue-400">13 (-)</code> เข้า 0V</li>
+                        <li>• <strong>ชุดซ้าย (Hold):</strong> ขา <code class="text-amber-300">9</code>=COM | ขา <code class="text-emerald-300">5</code>=NO | ขา <code class="text-rose-300">1</code>=NC</li>
+                        <li>• <strong>ชุดขวา (มอเตอร์):</strong> ขา <code class="text-amber-300">12</code>=COM | ขา <code class="text-emerald-300">8</code>=NO | ขา <code class="text-rose-300">4</code>=NC</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- PIN-TO-PIN WIRING TABLE -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+            <h3 class="text-sm font-bold text-amber-400 border-b border-slate-800 pb-2 mb-3">ตารางจั๊มสาย Pin-to-Pin (รวมชุดนิรภัยหน้างานจริง)</h3>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                    <thead>
+                        <tr class="border-b border-slate-800 text-slate-400 bg-slate-950/60">
+                            <th class="p-2.5 font-semibold">ชุดวงจร</th>
+                            <th class="p-2.5 font-semibold">ต้นทาง</th>
+                            <th class="p-2.5 font-semibold">ปลายทาง</th>
+                            <th class="p-2.5 font-semibold">หน้าที่</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-800/80 text-slate-300">
+                        <tr class="bg-amber-950/20">
+                            <td class="p-2.5 font-bold text-amber-300">0. นิรภัยไฟหลัก</td>
+                            <td class="p-2.5">220V AC ➔ เบรกเกอร์ ➔ PSU 24V</td>
+                            <td class="p-2.5">สาย +24V ผ่าน E-Stop (NC) ➔ บัส +24V หลัก</td>
+                            <td class="p-2.5 text-amber-200/90">ป้องกันไฟเกิน & ตัดไฟฉุกเฉินทั้งระบบ</td>
+                        </tr>
+                        <tr>
+                            <td class="p-2.5 font-bold text-cyan-400">1. บอร์ด 2 ช่อง</td>
+                            <td class="p-2.5">+24V, 0V, สาย S1, S2</td>
+                            <td class="p-2.5">DC+, DC-, IN1 (S1), IN2 (S2)</td>
+                            <td class="p-2.5 text-slate-400">เลี้ยงบอร์ด & รับเซนเซอร์</td>
+                        </tr>
+                        <tr>
+                            <td class="p-2.5 font-bold text-emerald-400">2. เริ่มดัด (ขวา)</td>
+                            <td class="p-2.5">+24V ➔ บอร์ด R1 (COM-NO) ➔ START</td>
+                            <td class="p-2.5">จั๊มขา 5 MY2N Rly1 ➔ บอร์ด R2 (COM)</td>
+                            <td class="p-2.5 text-slate-400">กดเริ่มเมื่อแขนจอดที่ S1 (กันกดซ้ำ)</td>
+                        </tr>
+                        <tr>
+                            <td class="p-2.5 font-bold text-amber-400">3. ค้าง Relay 1</td>
+                            <td class="p-2.5">+24V ➔ ขา 9 (COM) MY2N Rly1</td>
+                            <td class="p-2.5">ขา 5 (NO) ➔ บอร์ด R2 (COM-NC) ➔ ขา 14+ Rly1</td>
+                            <td class="p-2.5 text-slate-400">ค้างจังหวะดัด & ตัดเมื่อชน S2</td>
+                        </tr>
+                        <tr>
+                            <td class="p-2.5 font-bold text-purple-400">4. ค้าง Relay 2</td>
+                            <td class="p-2.5">+24V ➔ บอร์ด R2 (COM-NO) // ขา 9-5 Rly2</td>
+                            <td class="p-2.5">บอร์ด R1 (COM-NC) ➔ ขา 14+ MY2N Rly2</td>
+                            <td class="p-2.5 text-slate-400">ค้างจังหวะคืนกลับ & หยุดเมื่อชน S1</td>
+                        </tr>
+                        <tr>
+                            <td class="p-2.5 font-bold text-rose-400">5. ขั้วมอเตอร์</td>
+                            <td class="p-2.5">+24V เข้าขา 8 (NO) | 0V เข้าขา 4 (NC)</td>
+                            <td class="p-2.5">ขา 12 Rly1 เข้า M+ | ขา 12 Rly2 เข้า M-</td>
+                            <td class="p-2.5 text-slate-400">กลับขั้วหมุนเดินหน้า-ถอยหลัง (H-Bridge)</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <!-- ==================== SPRING-BACK PINCH ZOOM INDICATOR PILL ==================== -->
+    <div id="pinchZoomPill" class="hidden pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-50 px-3 py-1 rounded-full bg-slate-950/90 backdrop-blur border border-cyan-400/60 text-[11px] font-bold text-cyan-200 shadow-xl">
+        🔍 ขยาย 1.0x (ปล่อยนิ้วเพื่อคืนปกติ)
+    </div>
+
+    <!-- ==================== FIXED MOBILE BOTTOM NAVIGATION BAR (< lg) ==================== -->
+    <nav class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-2 pt-1.5 safe-bottom shadow-2xl">
+        <div class="grid grid-cols-3 gap-1.5 max-w-md mx-auto">
+            <button id="mobTab1" onclick="switchPage(1)" class="flex flex-col items-center justify-center py-1.5 rounded-xl bg-blue-600 text-white font-bold text-[11px] transition">
+                <span class="text-base leading-none mb-0.5">🧊</span>
+                <span>1: โต๊ะ 3 มิติ</span>
+            </button>
+            <button id="mobTab2" onclick="switchPage(2)" class="flex flex-col items-center justify-center py-1.5 rounded-xl bg-slate-950/60 text-slate-400 font-semibold text-[11px] transition">
+                <span class="text-base leading-none mb-0.5">⚡</span>
+                <span>2: วงจรไฟฟ้า</span>
+            </button>
+            <button id="mobTab3" onclick="switchPage(3)" class="flex flex-col items-center justify-center py-1.5 rounded-xl bg-slate-950/60 text-slate-400 font-semibold text-[11px] transition">
+                <span class="text-base leading-none mb-0.5">📘</span>
+                <span>3: คู่มือ & สาย</span>
+            </button>
+        </div>
+    </nav>
+
+    <script>
+        // ==================== CORE SIMULATION STATE ====================
+        const state = {
+            currentPage: 1,
+            playMode: 'auto',
+            speedMultiplier: 0.5,
+            sensorType: 'NPN',
+            soundEnabled: true,
+            breakerOn: true,
+            estop: false,
+            targetAngle: 90,   // 45, 90, 120 degrees
+            currentStep: 0,
+            pos: 10,           // 10 = S1 (0°), 90 = S2 (targetAngle°)
+            rodBendAngle: 0,   // Tracks permanent plastic bend of the 3D steel rod!
+            cycleCount: 0,
+            cycleStartTime: null,
+            lastCycleDuration: 0,
+            s1: true,
+            s2: false,
+            sw: false,
+            forced: {
+                r1: null, r2: null,
+                cnt_r1_no: null, cnt_r1_nc: null,
+                cnt_r2_no: null, cnt_r2_nc: null,
+                cnt_rly1_hold: null, cnt_rly2_hold: null,
+                relay1: null, relay2: null,
+                pwr1: null, pwr2: null
+            },
+            r1: true, r2: false,
+            c_r1_no: true, c_r1_nc: false,
+            c_r2_no: false, c_r2_nc: true,
+            c_rly1_hold: false, c_rly2_hold: false,
+            relay1: false, relay2: false,
+            pwr1_no: false, pwr2_no: false,
+            rotorAngle: 0,
+            prevRelay1: false,
+            prevRelay2: false
+        };
+
+        // ==================== LIGHTWEIGHT WEB AUDIO SYNTH (NO EXTERNAL FILES) ====================
+        let audioCtx = null;
+        function playTone(freq, dur = 0.06, type = 'triangle', vol = 0.08) {
+            if (!state.soundEnabled) return;
+            try {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + dur);
+            } catch (e) {}
+        }
+
+        function toggleSound() {
+            state.soundEnabled = !state.soundEnabled;
+            const btn = document.getElementById('btnSoundToggle');
+            if (btn) {
+                btn.textContent = state.soundEnabled ? '🔊' : '🔇';
+                btn.className = state.soundEnabled
+                    ? 'px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 transition shrink-0'
+                    : 'px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-900 hover:bg-slate-800 text-slate-500 border border-slate-800 transition shrink-0';
+            }
+        }
+
+        let circuitZoomed = false;
+        function toggleCircuitZoom() {
+            circuitZoomed = !circuitZoomed;
+            const svg = document.getElementById('svgControlCircuit');
+            const btn = document.getElementById('btnCircuitZoom');
+            if (svg) svg.className = circuitZoomed ? 'w-full h-auto min-w-[680px]' : 'w-full h-auto';
+            if (btn) btn.textContent = circuitZoomed ? '📱 ย่อพอดีจอ' : '🔍 ขยายกดง่าย';
+        }
+
+        // ==================== EVENT LOG ====================
+        function addLog(msg, color = 'text-slate-300') {
+            const list = document.getElementById('eventLogList');
+            if (!list) return;
+            const now = new Date();
+            const ts = now.toTimeString().slice(0, 8);
+            const item = document.createElement('div');
+            item.className = color;
+            item.textContent = `[${ts}] ${msg}`;
+            list.prepend(item);
+            while (list.children.length > 30) list.removeChild(list.lastChild);
+        }
+        function clearEventLog() {
+            const list = document.getElementById('eventLogList');
+            if (list) list.innerHTML = '';
+        }
+
+        // ==================== ELECTRICAL LOGIC ENGINE ====================
+        function hasMain24V() {
+            return state.breakerOn && !state.estop;
+        }
+
+        function getCurrentArmAngle() {
+            const ratio = Math.max(0, Math.min(1, (state.pos - 10) / 80));
+            return ratio * state.targetAngle;
+        }
+
+        function evaluateCircuit() {
+            const powerOK = hasMain24V();
+
+            if (!powerOK) {
+                state.r1 = false; state.r2 = false;
+                state.c_r1_no = false; state.c_r1_nc = true;
+                state.c_r2_no = false; state.c_r2_nc = true;
+                state.relay1 = false; state.relay2 = false;
+                state.c_rly1_hold = false; state.c_rly2_hold = false;
+                state.pwr1_no = false; state.pwr2_no = false;
+                state.prevRelay1 = false; state.prevRelay2 = false;
+                return;
+            }
+
+            // 1) 2-Channel Relay Board R1, R2
+            state.r1 = state.forced.r1 !== null ? state.forced.r1 : state.s1;
+            state.r2 = state.forced.r2 !== null ? state.forced.r2 : state.s2;
+
+            // 2) R1, R2 Contacts
+            state.c_r1_no = state.forced.cnt_r1_no !== null ? state.forced.cnt_r1_no : state.r1;
+            state.c_r1_nc = state.forced.cnt_r1_nc !== null ? state.forced.cnt_r1_nc : !state.r1;
+            state.c_r2_no = state.forced.cnt_r2_no !== null ? state.forced.cnt_r2_no : state.r2;
+            state.c_r2_nc = state.forced.cnt_r2_nc !== null ? state.forced.cnt_r2_nc : !state.r2;
+
+            // 3) Relay 1 (MY2N) + Self-Holding
+            if (state.forced.relay1 !== null) {
+                state.relay1 = state.forced.relay1;
+            } else {
+                const startPath1 = state.c_r1_no && state.sw;
+                const holdContact1 = state.forced.cnt_rly1_hold !== null ? state.forced.cnt_rly1_hold : state.relay1;
+                state.relay1 = (startPath1 || holdContact1) && state.c_r2_nc;
+            }
+            state.c_rly1_hold = state.forced.cnt_rly1_hold !== null ? state.forced.cnt_rly1_hold : state.relay1;
+
+            // 4) Relay 2 (MY2N) + Self-Holding
+            if (state.forced.relay2 !== null) {
+                state.relay2 = state.forced.relay2;
+            } else {
+                const holdContact2 = state.forced.cnt_rly2_hold !== null ? state.forced.cnt_rly2_hold : state.relay2;
+                state.relay2 = (state.c_r2_no || holdContact2) && state.c_r1_nc;
+            }
+            state.c_rly2_hold = state.forced.cnt_rly2_hold !== null ? state.forced.cnt_rly2_hold : state.relay2;
+
+            // 5) H-Bridge Power Contacts
+            state.pwr1_no = state.forced.pwr1 !== null ? state.forced.pwr1 : state.relay1;
+            state.pwr2_no = state.forced.pwr2 !== null ? state.forced.pwr2 : state.relay2;
+
+            // Subtle relay click audio on edge transition
+            if (state.relay1 !== state.prevRelay1) {
+                playTone(state.relay1 ? 660 : 420, 0.045, 'square', 0.05);
+                state.prevRelay1 = state.relay1;
+            }
+            if (state.relay2 !== state.prevRelay2) {
+                playTone(state.relay2 ? 580 : 380, 0.045, 'square', 0.05);
+                state.prevRelay2 = state.relay2;
+            }
+        }
+
+        // ==================== USER CONTROLS ====================
+        function toggleBreaker() {
+            state.breakerOn = !state.breakerOn;
+            playTone(state.breakerOn ? 520 : 220, 0.07, 'sawtooth', 0.06);
+            if (!state.breakerOn) {
+                state.sw = false;
+                addLog('⚡ สับเบรกเกอร์หลัก 220V OFF → ตัดไฟ 24V ทั้งระบบ', 'text-amber-300');
+            } else {
+                addLog('⚡ สับเบรกเกอร์หลัก 220V ON → แหล่งจ่ายไฟ 24V พร้อมทำงาน', 'text-emerald-300');
+            }
+            updateUI();
+        }
+
+        function toggleEstop() {
+            state.estop = !state.estop;
+            if (state.estop) {
+                state.sw = false;
+                playTone(180, 0.22, 'sawtooth', 0.12);
+                addLog('🚨 กดปุ่ม EMERGENCY STOP! ตัดสายไฟหลัก +24V หยุดเครื่องทันที', 'text-rose-400 font-bold');
+            } else {
+                playTone(740, 0.08, 'triangle', 0.07);
+                addLog('✅ ปลดล็อกปุ่ม EMERGENCY STOP → จ่ายไฟ +24V กลับเข้าสู่ระบบ', 'text-emerald-300');
+            }
+            updateUI();
+        }
+
+        function loadNewSteelRod() {
+            if (state.relay1 || state.relay2) {
+                addLog('⚠️ รอให้แขนดัดกลับมาหยุดที่ S1 ก่อนใส่เหล็กเส้นใหม่', 'text-amber-300');
+                return;
+            }
+            state.rodBendAngle = 0;
+            playTone(880, 0.05, 'sine', 0.06);
+            addLog('🔩 ใส่เหล็กเส้นกลมตรงชิ้นใหม่เข้าแท่นดัดเรียบร้อย (0°)', 'text-indigo-300');
+            updateUI();
+        }
+
+        function setTargetAngle(deg) {
+            state.targetAngle = deg;
+            [45, 90, 120].forEach(val => {
+                const el = document.getElementById('ang_' + val);
+                if (!el) return;
+                el.className = val === deg
+                    ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500 text-slate-950 border border-amber-400'
+                    : 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-800 text-slate-300 hover:text-white border border-slate-700';
+            });
+            const lbl = document.getElementById('p2S2Label');
+            if (lbl) lbl.textContent = `S2 (${deg}°)`;
+            state.rodBendAngle = 0;
+            addLog(`📐 ปรับตำแหน่งเซนเซอร์ S2 เป็นมุมดัดเป้าหมาย ${deg}°`, 'text-amber-300');
+            if (typeof updateSensorS2Position3D === 'function') updateSensorS2Position3D();
+            updateUI();
+        }
+
+        function triggerStartSwitch() {
+            if (!hasMain24V()) {
+                playTone(200, 0.12, 'sawtooth', 0.08);
+                addLog(!state.breakerOn
+                    ? '⛔ กด START ไม่ทำงาน — เบรกเกอร์ 220V ปิดอยู่!'
+                    : '🚨 กด START ไม่ทำงาน — ปุ่ม E-STOP ถูกล็อกอยู่!', 'text-rose-400');
+                return;
+            }
+            evaluateCircuit();
+            if (state.c_r1_no && state.c_r2_nc && !state.relay1 && !state.relay2) {
+                // If previous rod was already bent, auto-load a fresh rod when starting a new cycle!
+                if (state.rodBendAngle > 5) state.rodBendAngle = 0;
+                state.sw = true;
+                state.currentStep = 1;
+                state.cycleStartTime = performance.now();
+                if (state.playMode === 'step') state.pos = 14;
+                playTone(820, 0.06, 'sine', 0.07);
+                addLog('🟢 กดปุ่ม START → Relay 1 (Self-Holding) ON จ่าย +24V เริ่มดัด!', 'text-emerald-300');
+                updateUI();
+                setTimeout(() => { state.sw = false; updateUI(); }, 320);
+            } else {
+                // Pressing START mid-cycle proves R1(NO) interlock protection!
+                playTone(300, 0.08, 'triangle', 0.05);
+                addLog('🛡️ กด START กลางรอบถูกป้องกันไว้โดยหน้าสัมผัส R1 (NO) — วงจรปลอดภัยไม่เพี้ยน', 'text-amber-300');
+                state.sw = true;
+                updateUI();
+                setTimeout(() => { state.sw = false; updateUI(); }, 280);
+            }
+        }
+
+        function toggleDevice(dev) {
+            evaluateCircuit();
+            if (dev === 's1') { state.s1 = !state.s1; if (state.s1) state.pos = 10; }
+            else if (dev === 's2') { state.s2 = !state.s2; if (state.s2) state.pos = 90; }
+            else if (dev === 'sw') { state.sw = !state.sw; }
+            else if (dev === 'r1') { state.forced.r1 = !state.r1; }
+            else if (dev === 'r2') { state.forced.r2 = !state.r2; }
+            else if (dev === 'cnt_r1_no') { state.forced.cnt_r1_no = !state.c_r1_no; }
+            else if (dev === 'cnt_r1_nc') { state.forced.cnt_r1_nc = !state.c_r1_nc; }
+            else if (dev === 'cnt_r2_no') { state.forced.cnt_r2_no = !state.c_r2_no; }
+            else if (dev === 'cnt_r2_nc') { state.forced.cnt_r2_nc = !state.c_r2_nc; }
+            else if (dev === 'cnt_rly1_hold') { state.forced.cnt_rly1_hold = !state.c_rly1_hold; }
+            else if (dev === 'cnt_rly2_hold') { state.forced.cnt_rly2_hold = !state.c_rly2_hold; }
+            else if (dev === 'relay1') { state.forced.relay1 = !state.relay1; }
+            else if (dev === 'relay2') { state.forced.relay2 = !state.relay2; }
+            else if (dev === 'pwr1') { state.forced.pwr1 = !state.pwr1_no; }
+            else if (dev === 'pwr2') { state.forced.pwr2 = !state.pwr2_no; }
+            updateUI();
+        }
+
+        function clearForcedOverrides() {
+            Object.keys(state.forced).forEach(k => state.forced[k] = null);
+            state.sw = false;
+            updateUI();
+        }
+
+        function switchPage(pageNum) {
+            state.currentPage = pageNum;
+            [1, 2, 3].forEach(n => {
+                const p = document.getElementById('page' + n);
+                const t = document.getElementById('tabPage' + n);
+                const m = document.getElementById('mobTab' + n);
+                if (p) p.classList.toggle('hidden', n !== pageNum);
+                if (t) {
+                    t.className = n === pageNum
+                        ? 'px-3 py-1 rounded-lg text-xs font-bold bg-blue-600 text-white shadow transition'
+                        : 'px-3 py-1 rounded-lg text-xs font-bold text-slate-400 hover:text-white transition';
+                }
+                if (m) {
+                    m.className = n === pageNum
+                        ? 'flex flex-col items-center justify-center py-1.5 rounded-xl bg-blue-600 text-white font-bold text-[11px] transition shadow'
+                        : 'flex flex-col items-center justify-center py-1.5 rounded-xl bg-slate-950/60 text-slate-400 font-semibold text-[11px] transition';
+                }
+            });
+            window.scrollTo(0, 0);
+            if (pageNum === 1 && typeof handleResize3D === 'function') {
+                setTimeout(handleResize3D, 30);
+            }
+        }
+
+        function setPlayMode(mode) {
+            state.playMode = mode;
+            const btnStep = document.getElementById('btnModeStep');
+            const btnAuto = document.getElementById('btnModeAuto');
+            const btnNext = document.getElementById('btnNextStep');
+            const speedBox = document.getElementById('speedControls');
+            const cabStep = document.getElementById('cabinetStepBox');
+
+            if (mode === 'step') {
+                btnStep.className = 'px-2 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-[11px] font-semibold bg-cyan-600 text-white transition';
+                btnAuto.className = 'px-2 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-[11px] font-semibold text-slate-400 hover:text-white transition';
+                if (btnNext) btnNext.classList.remove('hidden');
+                if (cabStep) cabStep.classList.remove('hidden');
+                if (speedBox) { speedBox.classList.remove('sm:flex'); speedBox.classList.add('hidden'); }
+            } else {
+                btnAuto.className = 'px-2 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-[11px] font-semibold bg-emerald-600 text-white transition';
+                btnStep.className = 'px-2 sm:px-2.5 py-1 rounded-md sm:rounded-lg text-[10px] sm:text-[11px] font-semibold text-slate-400 hover:text-white transition';
+                if (btnNext) btnNext.classList.add('hidden');
+                if (cabStep) cabStep.classList.add('hidden');
+                if (speedBox) { speedBox.classList.add('hidden', 'sm:flex'); }
+            }
+            updateUI();
+        }
+
+        function setSpeed(mult) {
+            state.speedMultiplier = mult;
+            [0.25, 0.5, 1].forEach(val => {
+                const el = document.getElementById('spd_' + val);
+                if (el) {
+                    el.className = val === mult
+                        ? 'px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-600 text-white'
+                        : 'px-2 py-0.5 rounded text-[11px] font-semibold text-slate-400 hover:text-white';
+                }
+                const mel = document.getElementById('mspd_' + val);
+                if (mel) {
+                    mel.className = val === mult
+                        ? 'px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-600 text-white'
+                        : 'px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-400';
+                }
+            });
+        }
+
+        function toggleSensorType() {
+            state.sensorType = state.sensorType === 'NPN' ? 'PNP' : 'NPN';
+            const badge = document.getElementById('badgeSensorWire');
+            if (badge) badge.textContent = state.sensorType === 'NPN' ? 'NPN (LOW)' : 'PNP (HIGH)';
+            updateUI();
+        }
+
+        function resetSystem() {
+            Object.keys(state.forced).forEach(k => state.forced[k] = null);
+            state.breakerOn = true;
+            state.estop = false;
+            state.rodBendAngle = 0;
+            state.cycleStartTime = null;
+            jumpToStep(0);
+            addLog('🔄 รีเซ็ตระบบทั้งหมดกลับสู่ตำแหน่งเริ่มต้น S1 (0°)', 'text-cyan-300');
+        }
+
+        function jumpToStep(step) {
+            Object.keys(state.forced).forEach(k => state.forced[k] = null);
+            state.currentStep = step;
+            state.sw = false;
+            if (step === 0) {
+                state.pos = 10; state.s1 = true; state.s2 = false; state.relay1 = false; state.relay2 = false; state.rodBendAngle = 0;
+            } else if (step === 1) {
+                state.pos = 14; state.s1 = true; state.s2 = false; state.sw = true; state.rodBendAngle = 5;
+                evaluateCircuit(); updateUI();
+                setTimeout(() => { state.sw = false; updateUI(); }, 450);
+                return;
+            } else if (step === 2) {
+                state.pos = 50; state.s1 = false; state.s2 = false; state.relay1 = true; state.relay2 = false; state.rodBendAngle = state.targetAngle * 0.5;
+            } else if (step === 3) {
+                state.pos = 90; state.s1 = false; state.s2 = true; state.rodBendAngle = state.targetAngle;
+            } else if (step === 4) {
+                state.pos = 10; state.s1 = true; state.s2 = false; state.rodBendAngle = state.targetAngle;
+            }
+            updateUI();
+        }
+
+        function nextStep() {
+            jumpToStep((state.currentStep + 1) % 5);
+        }
+
+        // ==================== UI SYNCHRONIZATION (PAGE 1 + PAGE 2) ====================
+        function setLineState(id, isActive, isGnd = false) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.setAttribute('class', isActive ? (isGnd ? 'wire-gnd-active' : 'wire-active') : 'wire-inactive');
+        }
+
+        function setForcedBadge(id, isForced) {
+            const el = document.getElementById(id);
+            if (el) el.textContent = isForced ? '[FORCE]' : '';
+        }
+
+        function updateUI() {
+            evaluateCircuit();
+            const powerOK = hasMain24V();
+            const armDeg = getCurrentArmAngle();
+            if (state.pwr1_no && !state.pwr2_no && armDeg > state.rodBendAngle) {
+                state.rodBendAngle = armDeg;
+            }
+
+            // ---- PAGE 1 TELEMETRY & CABINET ----
+            const hudPwr = document.getElementById('hudPowerState');
+            if (hudPwr) {
+                if (!state.breakerOn) { hudPwr.textContent = '○ เบรกเกอร์ 220V ปิด'; hudPwr.className = 'text-xs sm:text-sm font-extrabold text-slate-400'; }
+                else if (state.estop) { hudPwr.textContent = '🚨 ตัดไฟ E-STOP!'; hudPwr.className = 'text-xs sm:text-sm font-extrabold text-rose-400 animate-pulse'; }
+                else { hudPwr.textContent = '● พร้อมทำงาน (24V)'; hudPwr.className = 'text-xs sm:text-sm font-extrabold text-emerald-400'; }
+            }
+
+            const hudVolt = document.getElementById('hudMotorVolt');
+            if (hudVolt) {
+                if (!powerOK) { hudVolt.textContent = '0.0 V (ตัดไฟ)'; hudVolt.className = 'text-xs sm:text-sm font-extrabold text-slate-500 font-mono'; }
+                else if (state.pwr1_no && !state.pwr2_no) { hudVolt.textContent = '+24.0 V (ดัด ➔)'; hudVolt.className = 'text-xs sm:text-sm font-extrabold text-emerald-400 font-mono'; }
+                else if (state.pwr2_no && !state.pwr1_no) { hudVolt.textContent = '-24.0 V (⬅ คืน)'; hudVolt.className = 'text-xs sm:text-sm font-extrabold text-rose-400 font-mono'; }
+                else if (state.pwr1_no && state.pwr2_no) { hudVolt.textContent = '⚠️ FAULT (+24/+24)'; hudVolt.className = 'text-xs sm:text-sm font-extrabold text-yellow-300 font-mono'; }
+                else { hudVolt.textContent = '0.0 V (หยุดรอ)'; hudVolt.className = 'text-xs sm:text-sm font-extrabold text-slate-200 font-mono'; }
+            }
+
+            const hudAngle = document.getElementById('hudAngle');
+            if (hudAngle) hudAngle.textContent = `${armDeg.toFixed(1)}° / ${state.rodBendAngle.toFixed(1)}°`;
+
+            const hudSensors = document.getElementById('hudSensors');
+            if (hudSensors) {
+                hudSensors.textContent = `S1: ${state.s1 && powerOK ? 'ON' : 'OFF'} | S2: ${state.s2 && powerOK ? 'ON' : 'OFF'}`;
+            }
+
+            const hudCT = document.getElementById('hudCycleTime');
+            if (hudCT) {
+                const tVal = state.cycleStartTime ? ((performance.now() - state.cycleStartTime) / 1000) : state.lastCycleDuration;
+                hudCT.textContent = `${tVal.toFixed(2)} s`;
+            }
+
+            const hudCount = document.getElementById('hudCycleCount');
+            if (hudCount) hudCount.textContent = `${state.cycleCount} ชิ้น`;
+
+            // Pilot Lamps
+            const lampPower = document.getElementById('lampPower');
+            const lampFwd = document.getElementById('lampFwd');
+            const lampRev = document.getElementById('lampRev');
+            const lampEstop = document.getElementById('lampEstop');
+            if (lampPower) lampPower.className = powerOK ? 'w-6 h-6 rounded-full bg-emerald-500 pilot-glow-green border-2 border-slate-700 transition' : 'w-6 h-6 rounded-full bg-slate-800 border-2 border-slate-700 transition';
+            if (lampFwd) lampFwd.className = (powerOK && state.pwr1_no && !state.pwr2_no) ? 'w-6 h-6 rounded-full bg-amber-400 pilot-glow-amber border-2 border-slate-700 transition' : 'w-6 h-6 rounded-full bg-slate-800 border-2 border-slate-700 transition';
+            if (lampRev) lampRev.className = (powerOK && state.pwr2_no && !state.pwr1_no) ? 'w-6 h-6 rounded-full bg-rose-500 pilot-glow-rose border-2 border-slate-700 transition' : 'w-6 h-6 rounded-full bg-slate-800 border-2 border-slate-700 transition';
+            if (lampEstop) lampEstop.className = state.estop ? 'w-6 h-6 rounded-full bg-red-600 pilot-glow-red border-2 border-red-300 transition' : 'w-6 h-6 rounded-full bg-slate-800 border-2 border-slate-700 transition';
+
+            // Breaker Button
+            const btnBrk = document.getElementById('btnBreaker');
+            const lblBrk = document.getElementById('lblBreakerDesc');
+            const p2Brk = document.getElementById('p2BreakerBtn');
+            if (btnBrk && lblBrk) {
+                btnBrk.textContent = state.breakerOn ? 'ON 🟢' : 'OFF ⚫';
+                btnBrk.className = state.breakerOn
+                    ? 'px-3.5 py-2 rounded-lg font-extrabold text-xs bg-emerald-600 hover:bg-emerald-500 text-white shadow border border-emerald-400/50 transition min-w-[74px]'
+                    : 'px-3.5 py-2 rounded-lg font-extrabold text-xs bg-slate-700 hover:bg-slate-600 text-slate-300 shadow border border-slate-600 transition min-w-[74px]';
+                lblBrk.textContent = state.breakerOn ? 'ON : จ่ายไฟเข้า Power Supply 24V' : 'OFF : ตัดไฟ AC 220V ทั้งระบบ';
+                lblBrk.className = state.breakerOn ? 'text-[10px] text-emerald-400' : 'text-[10px] text-slate-400';
+            }
+            if (p2Brk) {
+                p2Brk.textContent = state.breakerOn ? '220V: ON' : '220V: OFF';
+                p2Brk.className = state.breakerOn ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-emerald-700 text-white' : 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-700 text-slate-300';
+            }
+
+            // E-Stop Button
+            const capEstop = document.getElementById('capEstopBtn');
+            const lblEstop = document.getElementById('lblCabinetEstopHint');
+            const p2Estop = document.getElementById('p2EstopBtn');
+            if (capEstop && lblEstop) {
+                capEstop.className = state.estop
+                    ? 'w-full h-full rounded-full bg-red-900 border-2 border-yellow-300 scale-90 flex items-center justify-center font-black text-[10px] text-yellow-200 text-center leading-tight transition shadow-inner'
+                    : 'w-full h-full rounded-full bg-gradient-to-b from-red-500 to-red-800 border-2 border-red-300 flex items-center justify-center font-black text-[10px] text-white text-center leading-tight transition';
+                lblEstop.textContent = state.estop ? 'กดล็อกอยู่! (คลิกปลด)' : 'สถานะ: ปกติ';
+                lblEstop.className = state.estop ? 'text-[10px] text-rose-400 font-bold' : 'text-[10px] text-slate-400';
+            }
+            if (p2Estop) {
+                p2Estop.textContent = state.estop ? '🚨 E-Stop: ล็อก' : 'E-Stop: ปกติ';
+                p2Estop.className = state.estop ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-rose-600 text-white animate-pulse' : 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-800 border border-rose-500/50 text-rose-300';
+            }
+
+            // Cabinet Start Hint & Mobile Quick Action Bar Sync
+            const lblCabStart = document.getElementById('lblCabinetStartHint');
+            if (lblCabStart) {
+                if (!state.breakerOn) lblCabStart.textContent = 'เบรกเกอร์ปิดอยู่';
+                else if (state.estop) lblCabStart.textContent = 'E-Stop ล็อกอยู่';
+                else if (state.relay1) lblCabStart.textContent = 'กำลังดัด (กันกดซ้ำ)';
+                else if (state.relay2) lblCabStart.textContent = 'กำลังคืนกลับ S1';
+                else if (state.c_r1_no) lblCabStart.textContent = state.rodBendAngle > 5 ? 'กดเริ่มดัดชิ้นใหม่' : 'พร้อมกดที่ S1';
+                else lblCabStart.textContent = 'ต้องรอที่ S1 ก่อน';
+            }
+            const mobBtnStart = document.getElementById('mobBtnStart');
+            const mobLblStart = document.getElementById('mobLblStart');
+            if (mobBtnStart && mobLblStart) {
+                if (!powerOK) {
+                    mobBtnStart.className = 'col-span-2 py-2.5 px-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-400 font-bold text-xs flex items-center justify-center gap-1.5';
+                    mobLblStart.textContent = !state.breakerOn ? 'เบรกเกอร์ 220V ปิด' : 'E-STOP ล็อกอยู่';
+                } else if (state.relay1) {
+                    mobBtnStart.className = 'col-span-2 py-2.5 px-2 rounded-xl bg-amber-600/90 border border-amber-400 text-white font-extrabold text-xs flex items-center justify-center gap-1.5';
+                    mobLblStart.textContent = 'กำลังดัด (+24V)...';
+                } else if (state.relay2) {
+                    mobBtnStart.className = 'col-span-2 py-2.5 px-2 rounded-xl bg-rose-700/90 border border-rose-400 text-white font-extrabold text-xs flex items-center justify-center gap-1.5';
+                    mobLblStart.textContent = 'กำลังคืนกลับ S1...';
+                } else {
+                    mobBtnStart.className = 'col-span-2 py-2.5 px-2 rounded-xl bg-gradient-to-b from-emerald-500 to-emerald-700 active:scale-95 border border-emerald-400/60 text-white font-extrabold text-xs shadow-lg shadow-emerald-900/40 flex items-center justify-center gap-1.5';
+                    mobLblStart.textContent = state.rodBendAngle > 5 ? 'กด START ดัดชิ้นใหม่' : 'กด START ดัดเหล็ก';
+                }
+            }
+            const mobBtnEstop = document.getElementById('mobBtnEstop');
+            const mobLblEstop = document.getElementById('mobLblEstop');
+            if (mobBtnEstop && mobLblEstop) {
+                mobBtnEstop.className = state.estop
+                    ? 'py-2.5 px-1.5 rounded-xl bg-red-900 active:scale-95 border-2 border-yellow-300 text-yellow-200 font-black text-[11px] shadow animate-pulse flex flex-col items-center justify-center leading-tight'
+                    : 'py-2.5 px-1.5 rounded-xl bg-gradient-to-b from-red-600 to-red-800 active:scale-95 border-2 border-yellow-400 text-white font-black text-[11px] shadow flex flex-col items-center justify-center leading-tight';
+                mobLblEstop.textContent = state.estop ? '🔓 ปลด E-STOP' : '🚨 E-STOP';
+            }
+
+            // 3D Stage Slim Status Strip (Placed cleanly BELOW 3D viewport — zero overlap!)
+            const badge3d = document.getElementById('stage3dBadge');
+            if (badge3d) {
+                if (!state.breakerOn) {
+                    badge3d.textContent = '⚡ เบรกเกอร์ 220V ปิดอยู่ — สับ ON เพื่อจ่ายไฟ 24V';
+                    badge3d.className = 'mt-1.5 px-2.5 py-1 rounded-lg bg-slate-950/90 border border-slate-600 text-[11px] font-bold text-slate-300 truncate';
+                } else if (state.estop) {
+                    badge3d.textContent = '🚨 E-STOP ทำงาน! ตัดไฟ +24V ทันที (แตะปลดล็อกเพื่อทำงานต่อ)';
+                    badge3d.className = 'mt-1.5 px-2.5 py-1 rounded-lg bg-rose-950/90 border border-rose-500 text-[11px] font-bold text-rose-200 animate-pulse truncate';
+                } else if (state.pwr1_no && !state.pwr2_no) {
+                    badge3d.textContent = `🟠 กำลังดัด (+24V) : ${armDeg.toFixed(0)}° ➔ S2 (${state.targetAngle}°)`;
+                    badge3d.className = 'mt-1.5 px-2.5 py-1 rounded-lg bg-amber-950/80 border border-amber-500/60 text-[11px] font-bold text-amber-300 truncate';
+                } else if (state.pwr2_no && !state.pwr1_no) {
+                    badge3d.textContent = `🔵 ชน S2 แล้ว! คืนกลับ (-24V) : ${armDeg.toFixed(0)}° ➔ S1 (0°)`;
+                    badge3d.className = 'mt-1.5 px-2.5 py-1 rounded-lg bg-rose-950/80 border border-rose-500/60 text-[11px] font-bold text-rose-300 truncate';
+                } else if (state.rodBendAngle >= state.targetAngle - 2) {
+                    badge3d.textContent = `✅ ดัดเสร็จ ${state.targetAngle}° หยุดที่ S1 แล้ว — กด "เหล็กใหม่" หรือ START`;
+                    badge3d.className = 'mt-1.5 px-2.5 py-1 rounded-lg bg-emerald-950/80 border border-emerald-500/60 text-[11px] font-bold text-emerald-300 truncate';
+                } else {
+                    badge3d.textContent = `STEP 0 : จอดรอที่ S1 (0°) — พร้อมกด START`;
+                    badge3d.className = 'mt-1.5 px-2.5 py-1 rounded-lg bg-slate-950/90 border border-cyan-500/40 text-[11px] font-bold text-cyan-300 truncate';
+                }
+            }
+
+            // ---- PAGE 2 CIRCUIT & BUSES ----
+            const busCtrl = document.getElementById('bus_ctrl_24v');
+            const busPwr = document.getElementById('bus_pwr_24v');
+            const txtCtrl = document.getElementById('txt_ctrl_24v');
+            const txtPwr = document.getElementById('txt_pwr_24v');
+            if (busCtrl) busCtrl.setAttribute('class', powerOK ? 'wire-bus-24v' : 'wire-bus-dead');
+            if (busPwr) busPwr.setAttribute('class', powerOK ? 'wire-bus-24v' : 'wire-bus-dead');
+            if (txtCtrl) txtCtrl.textContent = powerOK ? '+24V (ผ่าน Breaker + E-Stop)' : '0V — ตัดไฟหลักแล้ว (Breaker OFF / E-Stop)';
+            if (txtPwr) txtPwr.textContent = powerOK ? '+24V (เข้าขา 8 NO)' : '0V — ตัดไฟหลักแล้ว';
+
+            ['w_dc_plus', 'w_r1_top', 'w_r2_top', 'w_r3_top', 'w_r3_hold_top', 'w_r4_top', 'w_r4_hold_top', 'w_pwr_leg1_top', 'w_pwr_leg2_top'].forEach(id => {
+                setLineState(id, powerOK);
+            });
+
+            const wp = document.getElementById('workpiece');
+            if (wp) wp.style.left = `calc(${state.pos}% - 24px)`;
+
+            for (let i = 0; i <= 4; i++) {
+                const card = document.getElementById('stepCard' + i);
+                if (card) card.className = i === state.currentStep ? 'px-2 py-1 rounded text-[11px] font-bold bg-cyan-600 text-white' : 'px-2 py-1 rounded text-[11px] font-bold bg-slate-800 text-slate-400 hover:text-white';
+                const p1c = document.getElementById('p1Step' + i);
+                if (p1c) p1c.className = i === state.currentStep ? 'py-1 rounded text-[10px] font-bold bg-cyan-600 text-white' : 'py-1 rounded text-[10px] font-bold bg-slate-800 text-slate-400';
+            }
+
+            const btnSw = document.getElementById('btnPressSwitch');
+            const lblSw = document.getElementById('lblSwitchHint');
+            if (btnSw && lblSw) {
+                if (!powerOK) {
+                    btnSw.className = 'p-2 rounded-lg bg-slate-800 border border-rose-500/40 text-slate-400 font-bold text-xs flex flex-col items-center justify-center transition';
+                    lblSw.textContent = 'ไฟหลักตัดอยู่';
+                } else if (state.sw) {
+                    btnSw.className = 'p-2 rounded-lg bg-amber-500 text-slate-950 font-bold text-xs flex flex-col items-center justify-center transition';
+                    lblSw.textContent = 'กำลังกด';
+                } else if (state.c_r1_no && !state.relay1 && !state.relay2) {
+                    btnSw.className = 'p-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold text-xs flex flex-col items-center justify-center transition';
+                    lblSw.textContent = 'พร้อมกด';
+                } else {
+                    btnSw.className = 'p-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 font-bold text-xs flex flex-col items-center justify-center transition';
+                    lblSw.textContent = state.relay1 ? 'กำลังดัด...' : (state.relay2 ? 'คืนกลับ...' : 'กดทดสอบ');
+                }
+            }
+
+            const lblS1 = document.getElementById('lblS1Status');
+            if (lblS1) {
+                lblS1.textContent = state.s1 ? 'S1 จับ (ON)' : 'S1 ปล่อย (OFF)';
+                lblS1.className = state.s1 ? 'text-[10px] font-normal text-emerald-400' : 'text-[10px] font-normal text-slate-400';
+            }
+            const lblS2 = document.getElementById('lblS2Status');
+            if (lblS2) {
+                lblS2.textContent = state.s2 ? 'S2 จับ (ON)' : 'S2 ปล่อย (OFF)';
+                lblS2.className = state.s2 ? 'text-[10px] font-normal text-purple-400' : 'text-[10px] font-normal text-slate-400';
+            }
+
+            // SVG Control Circuit Updates
+            const bladeS1 = document.getElementById('blade_S1');
+            if (bladeS1) { bladeS1.setAttribute('x2', state.s1 ? '115' : '99'); bladeS1.setAttribute('y2', state.s1 ? '280' : '283'); bladeS1.setAttribute('stroke', state.s1 ? '#10b981' : '#94a3b8'); }
+            const boxR1 = document.getElementById('box_R1');
+            if (boxR1) { boxR1.setAttribute('fill', state.r1 ? '#0284c7' : '#1e293b'); boxR1.setAttribute('stroke', state.r1 ? '#38bdf8' : '#64748b'); }
+            setLineState('w_r1_s1', state.s1 && powerOK);
+            setLineState('w_s1_0v', state.s1 && powerOK, true);
+
+            const cntR1NO = document.getElementById('cnt_R1_NO');
+            if (cntR1NO) { cntR1NO.setAttribute('x2', state.c_r1_no ? '345' : '330'); cntR1NO.setAttribute('y2', state.c_r1_no ? '72' : '75'); cntR1NO.setAttribute('stroke', state.c_r1_no ? '#10b981' : '#94a3b8'); }
+            setLineState('w_r1no_sw', state.c_r1_no && powerOK);
+
+            const cntR1NC = document.getElementById('cnt_R1_NC');
+            if (cntR1NC) { cntR1NC.setAttribute('x2', state.c_r1_nc ? '592' : '572'); cntR1NC.setAttribute('y2', state.c_r1_nc ? '229' : '232'); cntR1NC.setAttribute('stroke', state.c_r1_nc ? '#10b981' : '#ef4444'); }
+
+            const bladeS2 = document.getElementById('blade_S2');
+            if (bladeS2) { bladeS2.setAttribute('x2', state.s2 ? '215' : '199'); bladeS2.setAttribute('y2', state.s2 ? '280' : '283'); bladeS2.setAttribute('stroke', state.s2 ? '#10b981' : '#94a3b8'); }
+            const boxR2 = document.getElementById('box_R2');
+            if (boxR2) { boxR2.setAttribute('fill', state.r2 ? '#0284c7' : '#1e293b'); boxR2.setAttribute('stroke', state.r2 ? '#38bdf8' : '#64748b'); }
+            setLineState('w_r2_s2', state.s2 && powerOK);
+            setLineState('w_s2_0v', state.s2 && powerOK, true);
+
+            const cntR2NO = document.getElementById('cnt_R2_NO');
+            if (cntR2NO) { cntR2NO.setAttribute('x2', state.c_r2_no ? '585' : '570'); cntR2NO.setAttribute('y2', state.c_r2_no ? '107' : '110'); cntR2NO.setAttribute('stroke', state.c_r2_no ? '#10b981' : '#94a3b8'); }
+            const cntR2NC = document.getElementById('cnt_R2_NC');
+            if (cntR2NC) { cntR2NC.setAttribute('x2', state.c_r2_nc ? '352' : '332'); cntR2NC.setAttribute('y2', state.c_r2_nc ? '229' : '232'); cntR2NC.setAttribute('stroke', state.c_r2_nc ? '#10b981' : '#ef4444'); }
+
+            const bladeSw = document.getElementById('blade_Switch');
+            if (bladeSw) { bladeSw.setAttribute('x2', state.sw ? '345' : '330'); bladeSw.setAttribute('y2', state.sw ? '145' : '148'); bladeSw.setAttribute('stroke', state.sw ? '#10b981' : '#94a3b8'); }
+
+            const cntRly1Hold = document.getElementById('cnt_Rly1_hold');
+            if (cntRly1Hold) { cntRly1Hold.setAttribute('x2', state.c_rly1_hold ? '455' : '440'); cntRly1Hold.setAttribute('y2', state.c_rly1_hold ? '107' : '110'); cntRly1Hold.setAttribute('stroke', state.c_rly1_hold ? '#10b981' : '#94a3b8'); }
+            const preR2NCActive = powerOK && ((state.c_r1_no && state.sw) || state.c_rly1_hold);
+            setLineState('w_rly1_hold_merge', powerOK && state.c_rly1_hold);
+            setLineState('w_sw_to_r2nc', preR2NCActive);
+            setLineState('w_to_coil_Rly1', powerOK && ((preR2NCActive && state.c_r2_nc) || state.relay1));
+            setLineState('w_Rly1_0v', state.relay1, true);
+
+            const coilRly1 = document.getElementById('coil_Relay1');
+            const ledRly1 = document.getElementById('led_Relay1');
+            if (coilRly1) { coilRly1.setAttribute('fill', state.relay1 ? '#b45309' : '#1e293b'); coilRly1.setAttribute('stroke', state.relay1 ? '#fbbf24' : '#94a3b8'); }
+            if (ledRly1) ledRly1.setAttribute('fill', state.relay1 ? '#22c55e' : '#334155');
+
+            const cntRly2Hold = document.getElementById('cnt_Rly2_hold');
+            if (cntRly2Hold) { cntRly2Hold.setAttribute('x2', state.c_rly2_hold ? '685' : '670'); cntRly2Hold.setAttribute('y2', state.c_rly2_hold ? '107' : '110'); cntRly2Hold.setAttribute('stroke', state.c_rly2_hold ? '#10b981' : '#94a3b8'); }
+            const preR1NCActive = powerOK && (state.c_r2_no || state.c_rly2_hold);
+            setLineState('w_r2_hold_bot', powerOK && state.c_rly2_hold);
+            setLineState('w_r2no_to_r1nc', preR1NCActive);
+            setLineState('w_to_coil_Rly2', powerOK && ((preR1NCActive && state.c_r1_nc) || state.relay2));
+            setLineState('w_Rly2_0v', state.relay2, true);
+
+            const coilRly2 = document.getElementById('coil_Relay2');
+            const ledRly2 = document.getElementById('led_Relay2');
+            if (coilRly2) { coilRly2.setAttribute('fill', state.relay2 ? '#9f1239' : '#1e293b'); coilRly2.setAttribute('stroke', state.relay2 ? '#fb7185' : '#94a3b8'); }
+            if (ledRly2) ledRly2.setAttribute('fill', state.relay2 ? '#22c55e' : '#334155');
+
+            ['r1','r2','cnt_r1_no','cnt_r1_nc','cnt_r2_no','cnt_r2_nc','cnt_rly1_hold','cnt_rly2_hold','relay1','relay2','pwr1','pwr2'].forEach(k => setForcedBadge('tag_' + k, state.forced[k] !== null));
+            setForcedBadge('tag_sw', state.sw);
+
+            // H-Bridge Power Circuit
+            const pwrBlade1 = document.getElementById('pwr_Rly1_Blade');
+            if (pwrBlade1) { pwrBlade1.setAttribute('x2', state.pwr1_no ? '130' : '105'); pwrBlade1.setAttribute('y2', state.pwr1_no ? '115' : '155'); pwrBlade1.setAttribute('stroke', state.pwr1_no ? '#ef4444' : '#3b82f6'); }
+            setLineState('w_pwr_rly1_m', powerOK || !state.pwr1_no, !state.pwr1_no);
+            setLineState('w_pwr_m_left', powerOK || !state.pwr1_no, !state.pwr1_no);
+            const lblLeft = document.getElementById('lblPolLeft');
+            if (lblLeft) { lblLeft.textContent = (powerOK && state.pwr1_no) ? '+24V' : '0V'; lblLeft.setAttribute('fill', (powerOK && state.pwr1_no) ? '#f87171' : '#60a5fa'); }
+
+            const pwrBlade2 = document.getElementById('pwr_Rly2_Blade');
+            if (pwrBlade2) { pwrBlade2.setAttribute('x2', state.pwr2_no ? '330' : '355'); pwrBlade2.setAttribute('y2', state.pwr2_no ? '115' : '155'); pwrBlade2.setAttribute('stroke', state.pwr2_no ? '#ef4444' : '#3b82f6'); }
+            setLineState('w_pwr_rly2_m', powerOK || !state.pwr2_no, !state.pwr2_no);
+            setLineState('w_pwr_m_right', powerOK || !state.pwr2_no, !state.pwr2_no);
+            const lblRight = document.getElementById('lblPolRight');
+            if (lblRight) { lblRight.textContent = (powerOK && state.pwr2_no) ? '+24V' : '0V'; lblRight.setAttribute('fill', (powerOK && state.pwr2_no) ? '#f87171' : '#60a5fa'); }
+
+            const motorRing = document.getElementById('motorOuterRing');
+            const motorText = document.getElementById('svgMotorDirText');
+            const bannerBg = document.getElementById('svgMotorBannerBg');
+            if (motorRing && motorText && bannerBg) {
+                if (!powerOK) {
+                    motorRing.setAttribute('stroke', '#ef4444'); bannerBg.setAttribute('fill', '#450a0a'); bannerBg.setAttribute('stroke', '#ef4444');
+                    motorText.textContent = !state.breakerOn ? 'เบรกเกอร์ 220V ปิด (0V)' : '🚨 ตัดไฟ E-STOP (0V)'; motorText.setAttribute('fill', '#fca5a5');
+                } else if (state.pwr1_no && !state.pwr2_no) {
+                    motorRing.setAttribute('stroke', '#10b981'); bannerBg.setAttribute('fill', '#064e3b'); bannerBg.setAttribute('stroke', '#10b981');
+                    motorText.textContent = 'หมุนเดินหน้าดัด (+24V ➔ 0V)'; motorText.setAttribute('fill', '#34d399');
+                } else if (state.pwr2_no && !state.pwr1_no) {
+                    motorRing.setAttribute('stroke', '#fb7185'); bannerBg.setAttribute('fill', '#881337'); bannerBg.setAttribute('stroke', '#fb7185');
+                    motorText.textContent = 'หมุนกลับคืน S1 (0V ⬅ +24V)'; motorText.setAttribute('fill', '#fecdd3');
+                } else if (state.pwr1_no && state.pwr2_no) {
+                    motorRing.setAttribute('stroke', '#facc15'); bannerBg.setAttribute('fill', '#7f1d1d'); bannerBg.setAttribute('stroke', '#facc15');
+                    motorText.textContent = '⚠️ ไฟชนกัน (+24V ทั้ง 2 ข้าง!)'; motorText.setAttribute('fill', '#fef08a');
+                } else {
+                    motorRing.setAttribute('stroke', '#64748b'); bannerBg.setAttribute('fill', '#1e293b'); bannerBg.setAttribute('stroke', '#334155');
+                    motorText.textContent = 'หยุดนิ่ง (0V - 0V)'; motorText.setAttribute('fill', '#94a3b8');
+                }
+            }
+
+            const expTitle = document.getElementById('expTitle');
+            if (expTitle) {
+                const titles = [
+                    'STEP 0 : จอดรอที่ S1 (0°) ➔ R1 ติด (รอกด START)',
+                    'STEP 1 : กด START ➔ Relay 1 ติดค้าง (เริ่มดัดเหล็ก)',
+                    'STEP 2 : พ้น S1 ➔ R1 ดับ แต่ Relay 1 ค้างดัดต่อ',
+                    `STEP 3 : ชน S2 (${state.targetAngle}°) ➔ R2 ตัด Relay 1 / สั่ง Relay 2 คืนกลับ`,
+                    'STEP 4 : กลับถึง S1 ➔ R1 ตัด Relay 2 หยุดครบรอบ'
+                ];
+                expTitle.textContent = titles[state.currentStep] || '';
+            }
+
+            updateFaultDiagnostics();
+            if (typeof sync3DScene === 'function') sync3DScene();
+        }
+
+        function updateFaultDiagnostics() {
+            const banner = document.getElementById('faultBanner');
+            const icon = document.getElementById('faultIcon');
+            const text = document.getElementById('faultText');
+            const btnClear = document.getElementById('btnClearForce');
+            const spark = document.getElementById('shortCircuitSpark');
+
+            const hasForced = Object.values(state.forced).some(v => v !== null) || state.sw;
+            if (btnClear) btnClear.classList.toggle('hidden', !hasForced);
+
+            let level = 'ok';
+            let msg = 'สถานะวงจรปกติ (คลิกที่หน้าสัมผัส สวิตช์ หรือคอยล์ใดก็ได้ในแผนผังเพื่อทดลองตัด-ต่อ)';
+
+            if (!state.breakerOn) {
+                level = 'warn'; msg = '⚡ เบรกเกอร์หลัก 220V ปิดอยู่ (OFF) — ไม่มีไฟเลี้ยง 24V DC เข้าสู่ระบบ';
+            } else if (state.estop) {
+                level = 'danger'; msg = '🚨 ปุ่ม EMERGENCY STOP ทำงาน! สายจ่ายไฟหลัก +24V ถูกตัดออกทั้งหมดเพื่อความปลอดภัย';
+            } else if (state.s1 && state.s2) {
+                level = 'danger'; msg = '⚠️ เซนเซอร์ S1 และ S2 จับพร้อมกัน! สัญญาณ R1 และ R2 ทำงานพร้อมกัน';
+            } else if (state.relay1 && state.relay2) {
+                level = 'danger'; msg = '🔥 อันตราย! Relay 1 และ Relay 2 ออนพร้อมกัน! ขั้วมอเตอร์โดน +24V ทั้งสองฝั่ง';
+            } else if (state.pwr1_no && state.pwr2_no) {
+                level = 'danger'; msg = '⚡ ขา 8(NO) ของ Relay 1 และ Relay 2 ต่อ +24V เข้ามอเตอร์ทั้ง 2 ข้างพร้อมกัน (+24V ชน +24V)!';
+            } else if (hasForced) {
+                level = 'warn'; msg = '🛠️ กำลังจำลองการตัด-ต่อหน้าสัมผัสด้วยมือ (มีป้าย [FORCE] สีเหลืองกำกับ)';
+            }
+
+            if (spark) spark.classList.toggle('hidden', !((state.relay1 && state.relay2) || (state.pwr1_no && state.pwr2_no)));
+            if (banner && icon && text) {
+                if (level === 'danger') {
+                    banner.className = 'flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-rose-950/80 border border-rose-500 text-xs animate-pulse';
+                    icon.textContent = '🚨'; text.className = 'font-bold text-rose-200';
+                } else if (level === 'warn') {
+                    banner.className = 'flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-950/70 border border-amber-500/60 text-xs';
+                    icon.textContent = '⚠️'; text.className = 'font-semibold text-amber-200';
+                } else {
+                    banner.className = 'flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-950/60 border border-emerald-500/40 text-xs';
+                    icon.textContent = '✅'; text.className = 'font-semibold text-emerald-300';
+                }
+                text.textContent = msg;
+            }
+        }
+
+        // ==================== THREE.JS 3D DIGITAL TWIN ENGINE ====================
+        let scene, camera, renderer, raycaster;
+        let armPivot, motorShaft, steelRodMesh, s1LedMesh, s2LedMesh, s2Group;
+        let cabLampPwr, cabLampFwd, cabLampRev, cabLampEstop;
+        let cabStartCap, cabEstopCap, cabBreakerHandle;
+        const clickables3D = [];
+        let lastRodAngleRendered = -1;
+
+        // Smooth Orbit Camera state
+        const camOrbit = {
+            theta: 0.72, phi: 0.92, radius: 7.4,
+            targetTheta: 0.72, targetPhi: 0.92, targetRadius: 7.4,
+            lookAt: new THREE.Vector3(0.45, 0.35, 0),
+            targetLookAt: new THREE.Vector3(0.45, 0.35, 0),
+            dragging: false, lastX: 0, lastY: 0, movedDist: 0
+        };
+
+        function isPortrait3D() {
+            const c = document.getElementById('viewport3d');
+            return c ? (c.clientWidth < c.clientHeight * 1.15) : false;
+        }
+
+        function zoomCamera3D(delta) {
+            camOrbit.targetRadius = Math.max(3.0, Math.min(13.5, camOrbit.targetRadius + delta));
+        }
+
+        function setCameraPreset(name) {
+            const pScale = isPortrait3D() ? 1.28 : 1.0;
+            if (name === 'overview') {
+                camOrbit.targetTheta = 0.65; camOrbit.targetPhi = 0.90; camOrbit.targetRadius = 7.4 * pScale;
+                camOrbit.targetLookAt.set(0.45, 0.35, 0);
+            } else if (name === 'bender') {
+                camOrbit.targetTheta = 0.48; camOrbit.targetPhi = 0.72; camOrbit.targetRadius = 4.6 * pScale;
+                camOrbit.targetLookAt.set(-0.35, 0.65, 0);
+            } else if (name === 'cabinet') {
+                camOrbit.targetTheta = 0.32; camOrbit.targetPhi = 1.15; camOrbit.targetRadius = 4.2 * pScale;
+                camOrbit.targetLookAt.set(2.35, 0.55, 0.65);
+            } else if (name === 'top') {
+                camOrbit.targetTheta = 0.01; camOrbit.targetPhi = 0.16; camOrbit.targetRadius = 5.6 * pScale;
+                camOrbit.targetLookAt.set(-0.2, 0.5, 0);
+            }
+        }
+
+        function buildBentSteelRodGeometry(bendDeg) {
+            // Fixed straight rod from clamp (-2.1, z=-0.38) -> center pin tangent (0, z=-0.38)
+            // Then wraps around center pin radius R=0.38 for angle bendDeg, then exits straight!
+            const y = 0.88;
+            const R = 0.36;
+            const rad = (bendDeg * Math.PI) / 180;
+            const pts = [];
+            // Straight clamped left segment
+            for (let i = 0; i <= 8; i++) {
+                const x = -2.0 + (2.0 * i) / 8;
+                pts.push(new THREE.Vector3(x, y, -R));
+            }
+            // Curved arc around center pin (center at x=0, z=0)
+            const arcSteps = Math.max(2, Math.round(bendDeg / 6));
+            if (bendDeg > 1) {
+                for (let i = 1; i <= arcSteps; i++) {
+                    const a = (rad * i) / arcSteps;
+                    pts.push(new THREE.Vector3(Math.sin(a) * R, y, -Math.cos(a) * R));
+                }
+            }
+            // Straight tail extending tangent from end of arc (total tail length = 1.35)
+            const endX = Math.sin(rad) * R;
+            const endZ = -Math.cos(rad) * R;
+            const dirX = Math.cos(rad);
+            const dirZ = Math.sin(rad);
+            for (let i = 1; i <= 6; i++) {
+                const dist = (1.35 * i) / 6;
+                pts.push(new THREE.Vector3(endX + dirX * dist, y, endZ + dirZ * dist));
+            }
+            const curve = new THREE.CatmullRomCurve3(pts);
+            return new THREE.TubeGeometry(curve, 48, 0.075, 14, false);
+        }
+
+        function init3D() {
+            const container = document.getElementById('viewport3d');
+            if (!container || typeof THREE === 'undefined') {
+                const fb = document.getElementById('webglFallback');
+                if (fb) fb.classList.remove('hidden');
+                return;
+            }
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x0b1220);
+
+            camera = new THREE.PerspectiveCamera(42, container.clientWidth / container.clientHeight, 0.1, 100);
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            raycaster = new THREE.Raycaster();
+
+            // Studio Factory Lighting
+            scene.add(new THREE.AmbientLight(0xdbeafe, 0.75));
+            const dirLight = new THREE.DirectionalLight(0xffffff, 1.15);
+            dirLight.position.set(6, 10, 7);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.set(1024, 1024);
+            scene.add(dirLight);
+            const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.4);
+            fillLight.position.set(-6, 4, -5);
+            scene.add(fillLight);
+
+            // Factory Workshop Floor + Grid
+            const floor = new THREE.Mesh(
+                new THREE.PlaneGeometry(24, 24),
+                new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85, metalness: 0.1 })
+            );
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.y = -1.2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+            const grid = new THREE.GridHelper(18, 24, 0x1e293b, 0x172033);
+            grid.position.y = -1.19;
+            scene.add(grid);
+
+            // Materials
+            const alumMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.35, metalness: 0.75 });
+            const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.3, metalness: 0.85 });
+            const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.7 });
+            const rodMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.22, metalness: 0.92 });
+            const sensorFaceMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.25, metalness: 0.2 });
+
+            // ---- BENCHTOP STEEL BENDING TABLE ----
+            const tableGroup = new THREE.Group();
+            tableGroup.position.set(-0.35, 0, 0);
+            scene.add(tableGroup);
+
+            // Steel Tabletop Plate
+            const tabletop = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.14, 2.5), steelMat);
+            tabletop.position.y = 0.65;
+            tabletop.castShadow = true; tabletop.receiveShadow = true;
+            tableGroup.add(tabletop);
+
+            // 4 Aluminum Profile Legs + Crossbars
+            [[-1.75, -1.1], [1.75, -1.1], [-1.75, 1.1], [1.75, 1.1]].forEach(([lx, lz]) => {
+                const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.85, 0.14), alumMat);
+                leg.position.set(lx, -0.27, lz);
+                leg.castShadow = true;
+                tableGroup.add(leg);
+            });
+            const botBarFront = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.1, 0.1), alumMat);
+            botBarFront.position.set(0, -0.9, 1.1); tableGroup.add(botBarFront);
+            const botBarBack = botBarFront.clone(); botBarBack.position.z = -1.1; tableGroup.add(botBarBack);
+            const botBarL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 2.2), alumMat);
+            botBarL.position.set(-1.75, -0.9, 0); tableGroup.add(botBarL);
+            const botBarR = botBarL.clone(); botBarR.position.x = 1.75; tableGroup.add(botBarR);
+
+            // 24V DC Worm Gear Motor Underneath Table
+            const motorBody = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.95, 20), darkSteelMat);
+            motorBody.rotation.z = Math.PI / 2;
+            motorBody.position.set(-0.65, -0.45, 0);
+            tableGroup.add(motorBody);
+            const gearbox = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), steelMat);
+            gearbox.position.set(0, -0.45, 0);
+            tableGroup.add(gearbox);
+            motorShaft = new THREE.Group();
+            const shaftRod = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.15, 16), alumMat);
+            shaftRod.position.y = 0.12;
+            motorShaft.add(shaftRod);
+            // Visual fin on shaft so rotation is unmistakable
+            const shaftFin = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.06), new THREE.MeshStandardMaterial({ color: 0xf59e0b }));
+            shaftFin.position.y = -0.05;
+            motorShaft.add(shaftFin);
+            tableGroup.add(motorShaft);
+
+            // Rotary Bending Disc + Center Pin
+            const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.08, 36), alumMat);
+            disc.position.y = 0.76; disc.receiveShadow = true;
+            tableGroup.add(disc);
+            const centerPin = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.42, 24), darkSteelMat);
+            centerPin.position.y = 0.95; centerPin.castShadow = true;
+            tableGroup.add(centerPin);
+
+            // Left Fixed Clamp Block holding the Straight Steel Rod
+            const clampBlock = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.34, 0.44), darkSteelMat);
+            clampBlock.position.set(-1.35, 0.89, -0.36);
+            clampBlock.castShadow = true;
+            tableGroup.add(clampBlock);
+
+            // Pivoting Bending Arm + Roller Pin (rotates 0° -> targetAngle° clockwise from top view = negative Y rotation)
+            armPivot = new THREE.Group();
+            armPivot.position.set(0, 0.88, 0);
+            const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.16, 20), new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35, metalness: 0.7 }));
+            hub.position.y = 0.22; armPivot.add(hub);
+            const armBeam = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.12, 0.24), new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.3, metalness: 0.65 }));
+            armBeam.position.set(0.32, 0.22, -0.30);
+            armBeam.rotation.y = Math.atan2(0.54, 0.65);
+            armBeam.castShadow = true;
+            armPivot.add(armBeam);
+            const pushRoller = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.36, 18), alumMat);
+            pushRoller.position.set(0.65, 0.07, -0.56);
+            pushRoller.castShadow = true;
+            armPivot.add(pushRoller);
+            // Sensor target lug sticking out to trigger S1/S2 cleanly
+            const targetLug = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.28), darkSteelMat);
+            targetLug.position.set(0.86, 0.14, -0.74);
+            armPivot.add(targetLug);
+            tableGroup.add(armPivot);
+
+            // Dynamic Bent Steel Rod Mesh
+            steelRodMesh = new THREE.Mesh(buildBentSteelRodGeometry(0), rodMat);
+            steelRodMesh.castShadow = true;
+            tableGroup.add(steelRodMesh);
+
+            // Helper to build Inductive Proximity Sensor (S1 / S2)
+            function createProxSensor(ledColorHex) {
+                const g = new THREE.Group();
+                const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.12), darkSteelMat);
+                bracket.position.set(0, 0.17, 0);
+                g.add(bracket);
+                const body = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.42, 16), alumMat);
+                body.rotation.x = Math.PI / 2;
+                body.position.set(0, 0.26, 0.1);
+                g.add(body);
+                const face = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.078, 0.04, 16), sensorFaceMat);
+                face.rotation.x = Math.PI / 2;
+                face.position.set(0, 0.26, 0.32);
+                g.add(face);
+                const ledMat = new THREE.MeshStandardMaterial({ color: ledColorHex, emissive: 0x000000, roughness: 0.2 });
+                const led = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.092, 0.06, 16), ledMat);
+                led.rotation.x = Math.PI / 2;
+                led.position.set(0, 0.26, -0.07);
+                g.add(led);
+                return { group: g, led };
+            }
+
+            // Sensor S1 at Home Position (angle = 0°)
+            const s1Obj = createProxSensor(0x10b981);
+            s1LedMesh = s1Obj.led;
+            s1Obj.group.position.set(1.05, 0.72, -1.08);
+            s1Obj.group.lookAt(0, 0.98, 0);
+            tableGroup.add(s1Obj.group);
+
+            // Sensor S2 mounted on a pivot group so it moves dynamically when user picks 45° / 90° / 120°!
+            s2Group = new THREE.Group();
+            const s2Obj = createProxSensor(0xa855f7);
+            s2LedMesh = s2Obj.led;
+            s2Obj.group.position.set(1.05, 0.72, -1.08);
+            s2Obj.group.lookAt(0, 0.98, 0);
+            s2Group.add(s2Obj.group);
+            tableGroup.add(s2Group);
+            updateSensorS2Position3D();
+
+            // ---- 3D INDUSTRIAL CONTROL CABINET (CLICKABLE BUTTONS!) ----
+            const cabGroup = new THREE.Group();
+            cabGroup.position.set(2.35, 0.2, 0.55);
+            cabGroup.rotation.y = -0.35;
+            scene.add(cabGroup);
+
+            // Stand Post
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.5, 0.16), darkSteelMat);
+            post.position.y = -0.65; cabGroup.add(post);
+            const postBase = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.08, 0.75), darkSteelMat);
+            postBase.position.y = -1.36; cabGroup.add(postBase);
+
+            // Enclosure Body
+            const cabBody = new THREE.Mesh(
+                new THREE.BoxGeometry(1.15, 1.45, 0.62),
+                new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.4, metalness: 0.5 })
+            );
+            cabBody.position.y = 0.52; cabBody.castShadow = true;
+            cabGroup.add(cabBody);
+
+            // Front Panel Bezel
+            const cabFace = new THREE.Mesh(
+                new THREE.BoxGeometry(1.04, 1.32, 0.04),
+                new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.35 })
+            );
+            cabFace.position.set(0, 0.52, 0.32);
+            cabGroup.add(cabFace);
+
+            // 4 Pilot Lamps on 3D Cabinet Top Row
+            function make3DLamp(x, color) {
+                const m = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.06, 14, 14),
+                    new THREE.MeshStandardMaterial({ color: color, emissive: 0x000000, roughness: 0.2 })
+                );
+                m.position.set(x, 0.98, 0.35);
+                cabGroup.add(m);
+                return m;
+            }
+            cabLampPwr   = make3DLamp(-0.33, 0x22c55e);
+            cabLampFwd   = make3DLamp(-0.11, 0xf59e0b);
+            cabLampRev   = make3DLamp( 0.11, 0xf43f5e);
+            cabLampEstop = make3DLamp( 0.33, 0xef4444);
+
+            // Clickable 3D Green START Button
+            const startBezel = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.15, 0.06, 20), darkSteelMat);
+            startBezel.rotation.x = Math.PI / 2; startBezel.position.set(-0.26, 0.42, 0.35);
+            cabGroup.add(startBezel);
+            cabStartCap = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.11, 0.11, 0.1, 20),
+                new THREE.MeshStandardMaterial({ color: 0x10b981, emissive: 0x064e3b, roughness: 0.25 })
+            );
+            cabStartCap.rotation.x = Math.PI / 2; cabStartCap.position.set(-0.26, 0.42, 0.39);
+            cabStartCap.userData = { action: 'start' };
+            cabGroup.add(cabStartCap);
+            clickables3D.push(cabStartCap);
+
+            // Clickable 3D Red Mushroom EMERGENCY STOP Button
+            const estopBase = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.05), new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 }));
+            estopBase.position.set(0.25, 0.42, 0.35);
+            cabGroup.add(estopBase);
+            cabEstopCap = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.15, 0.12, 0.12, 22),
+                new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0x450a0a, roughness: 0.25 })
+            );
+            cabEstopCap.rotation.x = Math.PI / 2; cabEstopCap.position.set(0.25, 0.42, 0.42);
+            cabEstopCap.userData = { action: 'estop' };
+            cabGroup.add(cabEstopCap);
+            clickables3D.push(cabEstopCap);
+
+            // Clickable 3D Main 220V Breaker Switch on Cabinet Side/Lower Panel
+            const brkBox = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.34, 0.08), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+            brkBox.position.set(-0.26, 0.04, 0.35);
+            cabGroup.add(brkBox);
+            cabBreakerHandle = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.08, 0.12), new THREE.MeshStandardMaterial({ color: 0x22c55e }));
+            cabBreakerHandle.position.set(-0.26, 0.08, 0.41);
+            cabBreakerHandle.userData = { action: 'breaker' };
+            cabGroup.add(cabBreakerHandle);
+            clickables3D.push(cabBreakerHandle);
+
+            // Multi-Touch & Mouse Events (1-Finger Orbit + 2-Finger Pinch-to-Zoom + Tap 3D Buttons)
+            const dom = renderer.domElement;
+            const activePointers = new Map();
+            let lastPinchDist = null;
+
+            dom.addEventListener('pointerdown', (e) => {
+                dom.setPointerCapture(e.pointerId);
+                activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                if (activePointers.size === 1) {
+                    camOrbit.dragging = true;
+                    camOrbit.lastX = e.clientX;
+                    camOrbit.lastY = e.clientY;
+                    camOrbit.movedDist = 0;
+                    lastPinchDist = null;
+                } else if (activePointers.size === 2) {
+                    camOrbit.dragging = false;
+                    const pts = Array.from(activePointers.values());
+                    lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+                }
+            });
+            dom.addEventListener('pointermove', (e) => {
+                if (!activePointers.has(e.pointerId)) return;
+                activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                if (activePointers.size === 2) {
+                    const pts = Array.from(activePointers.values());
+                    const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+                    if (lastPinchDist !== null) {
+                        const diff = lastPinchDist - dist;
+                        camOrbit.targetRadius = Math.max(3.0, Math.min(13.5, camOrbit.targetRadius + diff * 0.025));
+                    }
+                    lastPinchDist = dist;
+                    camOrbit.movedDist = 99;
+                } else if (camOrbit.dragging && activePointers.size === 1) {
+                    const dx = e.clientX - camOrbit.lastX;
+                    const dy = e.clientY - camOrbit.lastY;
+                    camOrbit.movedDist += Math.hypot(dx, dy);
+                    camOrbit.targetTheta -= dx * 0.0085;
+                    camOrbit.targetPhi = Math.max(0.15, Math.min(1.48, camOrbit.targetPhi - dy * 0.0085));
+                    camOrbit.lastX = e.clientX;
+                    camOrbit.lastY = e.clientY;
+                }
+            });
+            function endPointer(e) {
+                if (activePointers.has(e.pointerId)) {
+                    if (camOrbit.dragging && activePointers.size === 1 && camOrbit.movedDist < 8) {
+                        const rect = dom.getBoundingClientRect();
+                        const mouse = new THREE.Vector2(
+                            ((e.clientX - rect.left) / rect.width) * 2 - 1,
+                            -((e.clientY - rect.top) / rect.height) * 2 + 1
+                        );
+                        raycaster.setFromCamera(mouse, camera);
+                        const hits = raycaster.intersectObjects(clickables3D, false);
+                        if (hits.length > 0) {
+                            const act = hits[0].object.userData.action;
+                            if (act === 'start') triggerStartSwitch();
+                            else if (act === 'estop') toggleEstop();
+                            else if (act === 'breaker') toggleBreaker();
+                        }
+                    }
+                    activePointers.delete(e.pointerId);
+                }
+                if (activePointers.size < 2) lastPinchDist = null;
+                if (activePointers.size === 0) camOrbit.dragging = false;
+            }
+            dom.addEventListener('pointerup', endPointer);
+            dom.addEventListener('pointercancel', endPointer);
+            dom.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                camOrbit.targetRadius = Math.max(3.0, Math.min(13.5, camOrbit.targetRadius + e.deltaY * 0.004));
+            }, { passive: false });
+
+            window.addEventListener('resize', handleResize3D);
+            handleResize3D();
+            setCameraPreset('overview');
+            sync3DScene();
+        }
+
+        function updateSensorS2Position3D() {
+            if (!s2Group) return;
+            s2Group.rotation.y = -(state.targetAngle * Math.PI) / 180;
+        }
+
+        function handleResize3D() {
+            const container = document.getElementById('viewport3d');
+            if (!container || !renderer || !camera) return;
+            const w = container.clientWidth;
+            const h = container.clientHeight;
+            if (w > 0 && h > 0) {
+                const aspect = w / h;
+                camera.aspect = aspect;
+                // Automatically widen FOV on narrow portrait phone screens so table + cabinet stay fully in frame!
+                camera.fov = aspect < 1.0 ? Math.min(58, Math.round(42 / Math.pow(aspect, 0.35))) : 42;
+                camera.updateProjectionMatrix();
+                renderer.setSize(w, h);
+            }
+        }
+
+        function sync3DScene() {
+            if (!armPivot) return;
+            const powerOK = hasMain24V();
+            const armDeg = getCurrentArmAngle();
+            armPivot.rotation.y = -(armDeg * Math.PI) / 180;
+
+            // Update Bent Steel Rod Geometry only when bend angle changes noticeably
+            if (steelRodMesh && Math.abs(state.rodBendAngle - lastRodAngleRendered) > 0.35) {
+                steelRodMesh.geometry.dispose();
+                steelRodMesh.geometry = buildBentSteelRodGeometry(state.rodBendAngle);
+                lastRodAngleRendered = state.rodBendAngle;
+            }
+
+            // Sensor 3D LEDs
+            if (s1LedMesh) s1LedMesh.material.emissive.setHex(powerOK && state.s1 ? 0x10b981 : 0x000000);
+            if (s2LedMesh) s2LedMesh.material.emissive.setHex(powerOK && state.s2 ? 0xd946ef : 0x000000);
+
+            // Cabinet 3D Pilot Lamps & Physical Button Positions
+            if (cabLampPwr) cabLampPwr.material.emissive.setHex(powerOK ? 0x22c55e : 0x000000);
+            if (cabLampFwd) cabLampFwd.material.emissive.setHex(powerOK && state.pwr1_no && !state.pwr2_no ? 0xf59e0b : 0x000000);
+            if (cabLampRev) cabLampRev.material.emissive.setHex(powerOK && state.pwr2_no && !state.pwr1_no ? 0xf43f5e : 0x000000);
+            if (cabLampEstop) cabLampEstop.material.emissive.setHex(state.estop ? 0xff1111 : 0x000000);
+
+            if (cabStartCap) cabStartCap.position.z = state.sw ? 0.365 : 0.395;
+            if (cabEstopCap) cabEstopCap.position.z = state.estop ? 0.385 : 0.43;
+            if (cabBreakerHandle) {
+                cabBreakerHandle.position.y = state.breakerOn ? 0.08 : -0.02;
+                cabBreakerHandle.material.color.setHex(state.breakerOn ? 0x22c55e : 0x64748b);
+            }
+        }
+
+        // ==================== MAIN ANIMATION LOOP ====================
+        function simLoop() {
+            const powerOK = hasMain24V();
+
+            if (state.playMode === 'auto' && powerOK) {
+                const stepDelta = 0.65 * state.speedMultiplier;
+                if (state.pwr1_no && !state.pwr2_no) {
+                    state.pos += stepDelta;
+                    if (state.pos > 16 && state.s1) {
+                        state.s1 = false;
+                        state.currentStep = 2;
+                        addLog('➡️ แขนดัดพ้น S1 — R1 ดับ แต่ Relay 1 ค้างทำงานดัดเหล็กต่อ', 'text-amber-300');
+                    }
+                    if (state.pos >= 90) {
+                        state.pos = 90;
+                        state.s2 = true;
+                        state.currentStep = 3;
+                        state.rodBendAngle = state.targetAngle;
+                        addLog(`🟣 ชนเซนเซอร์ S2 (${state.targetAngle}°) → ตัด Relay 1 / สั่ง Relay 2 คืนกลับอัตโนมัติ`, 'text-purple-300');
+                    }
+                    updateUI();
+                } else if (state.pwr2_no && !state.pwr1_no) {
+                    state.pos -= stepDelta;
+                    if (state.pos < 84 && state.s2) {
+                        state.s2 = false;
+                    }
+                    if (state.pos <= 10) {
+                        state.pos = 10;
+                        state.s1 = true;
+                        state.sw = false;
+                        state.currentStep = 4;
+                        if (state.cycleStartTime) {
+                            state.lastCycleDuration = (performance.now() - state.cycleStartTime) / 1000;
+                            state.cycleStartTime = null;
+                            state.cycleCount++;
+                            addLog(`✅ กลับถึง S1 หยุดสนิท! ครบ 1 รอบ (ชิ้นที่ ${state.cycleCount} | เวลา ${state.lastCycleDuration.toFixed(2)} วินาที)`, 'text-emerald-400 font-bold');
+                        }
+                    }
+                    updateUI();
+                }
+            }
+
+            // Motor Shaft & SVG Rotor Spin
+            if (powerOK && ((state.pwr1_no && !state.pwr2_no) || (state.pwr2_no && !state.pwr1_no))) {
+                const dir = state.pwr1_no ? 1 : -1;
+                state.rotorAngle = (state.rotorAngle + dir * 5) % 360;
+                const rotor = document.getElementById('motorRotor');
+                if (rotor) rotor.setAttribute('transform', `rotate(${state.rotorAngle})`);
+                if (motorShaft) motorShaft.rotation.y -= dir * 0.14;
+            }
+
+            // Smooth 3D Camera Orbit & Render
+            if (renderer && scene && camera && state.currentPage === 1) {
+                camOrbit.theta += (camOrbit.targetTheta - camOrbit.theta) * 0.12;
+                camOrbit.phi += (camOrbit.targetPhi - camOrbit.phi) * 0.12;
+                camOrbit.radius += (camOrbit.targetRadius - camOrbit.radius) * 0.12;
+                camOrbit.lookAt.lerp(camOrbit.targetLookAt, 0.12);
+
+                camera.position.set(
+                    camOrbit.lookAt.x + camOrbit.radius * Math.sin(camOrbit.phi) * Math.sin(camOrbit.theta),
+                    camOrbit.lookAt.y + camOrbit.radius * Math.cos(camOrbit.phi),
+                    camOrbit.lookAt.z + camOrbit.radius * Math.sin(camOrbit.phi) * Math.cos(camOrbit.theta)
+                );
+                camera.lookAt(camOrbit.lookAt);
+                renderer.render(scene, camera);
+            }
+
+            requestAnimationFrame(simLoop);
+        }
+
+        // ==================== INSTAGRAM-STYLE 2-FINGER SPRING-BACK PINCH ZOOM ====================
+        // Works on Page 2 circuits, Page 3 manual, and any text/panel outside #viewport3d on mobile/tablet!
+        function initSpringPinchZoom() {
+            let pinchTarget = null;
+            let startDist = 0;
+            let startMidX = 0;
+            let startMidY = 0;
+            let resetTimer = null;
+            const pill = document.getElementById('pinchZoomPill');
+
+            function getActiveMain() {
+                return document.getElementById('page' + state.currentPage);
+            }
+
+            document.addEventListener('touchstart', (e) => {
+                if (e.touches.length !== 2) return;
+                // Do not intercept 2-finger zoom inside the 3D WebGL canvas (it handles its own 3D camera zoom)
+                const t1 = e.touches[0].target;
+                const t2 = e.touches[1].target;
+                if ((t1 && t1.closest('#viewport3d')) || (t2 && t2.closest('#viewport3d'))) return;
+
+                const mainEl = getActiveMain();
+                if (!mainEl) return;
+
+                if (resetTimer) { clearTimeout(resetTimer); resetTimer = null; }
+                pinchTarget = mainEl;
+
+                const x1 = e.touches[0].clientX, y1 = e.touches[0].clientY;
+                const x2 = e.touches[1].clientX, y2 = e.touches[1].clientY;
+                startDist = Math.hypot(x2 - x1, y2 - y1) || 1;
+                startMidX = (x1 + x2) / 2;
+                startMidY = (y1 + y2) / 2;
+
+                const rect = mainEl.getBoundingClientRect();
+                const originX = startMidX - rect.left;
+                const originY = startMidY - rect.top;
+
+                mainEl.classList.add('pinch-zoom-active');
+                mainEl.style.transition = 'none';
+                mainEl.style.transformOrigin = `${originX}px ${originY}px`;
+            }, { passive: true });
+
+            document.addEventListener('touchmove', (e) => {
+                if (!pinchTarget || e.touches.length !== 2) return;
+                e.preventDefault();
+
+                const x1 = e.touches[0].clientX, y1 = e.touches[0].clientY;
+                const x2 = e.touches[1].clientX, y2 = e.touches[1].clientY;
+                const curDist = Math.hypot(x2 - x1, y2 - y1);
+                const curMidX = (x1 + x2) / 2;
+                const curMidY = (y1 + y2) / 2;
+
+                const scale = Math.max(1.0, Math.min(3.0, curDist / startDist));
+                const dx = (curMidX - startMidX) * 0.85;
+                const dy = (curMidY - startMidY) * 0.85;
+
+                pinchTarget.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`;
+
+                if (pill) {
+                    pill.classList.remove('hidden');
+                    pill.textContent = `🔍 ขยาย ${scale.toFixed(1)}x (ปล่อยนิ้วเพื่อคืนปกติ)`;
+                }
+            }, { passive: false });
+
+            function releaseSpringPinch() {
+                if (!pinchTarget) return;
+                const el = pinchTarget;
+                pinchTarget = null;
+                el.style.transition = 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
+                el.style.transform = 'translate3d(0px, 0px, 0) scale(1)';
+                if (pill) pill.classList.add('hidden');
+                resetTimer = setTimeout(() => {
+                    el.style.transform = '';
+                    el.style.transition = '';
+                    el.style.transformOrigin = '';
+                    el.classList.remove('pinch-zoom-active');
+                    resetTimer = null;
+                }, 300);
+            }
+
+            document.addEventListener('touchend', (e) => {
+                if (pinchTarget && e.touches.length < 2) releaseSpringPinch();
+            }, { passive: true });
+            document.addEventListener('touchcancel', releaseSpringPinch, { passive: true });
+        }
+
+        window.onload = function () {
+            init3D();
+            initSpringPinchZoom();
+            setPlayMode('auto');
+            setSpeed(0.5);
+            resetSystem();
+            simLoop();
+        };
+    </script>
+</body>
+</html>
